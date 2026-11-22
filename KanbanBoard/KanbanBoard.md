@@ -650,6 +650,19 @@ html[data-theme='light'] .kanban-up-card-late {
 }
 
 
+/* ---------------------------------
+   Widget frames: SilverBullet draws a thin solid border around embedded
+   widget blocks; run them borderless (applies space-wide)
+---------------------------------- */
+
+#sb-main .cm-editor .sb-lua-directive-block,
+#sb-main .cm-editor .sb-lua-directive-inline,
+#sb-main .cm-editor .sb-markdown-widget,
+#sb-main .cm-editor .sb-markdown-top-widget:has(*),
+#sb-main .cm-editor .sb-markdown-bottom-widget:has(*) {
+  border: none;
+}
+
 ```
 
 ## Lua Implementation
