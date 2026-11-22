@@ -1,5 +1,5 @@
 ---
-name: "Repository/rammelmueller Repo"
+name: "Library/Repository/rammelmueller"
 tags: meta/repository
 pageDecoration.prefix: "📚 "
 ---
