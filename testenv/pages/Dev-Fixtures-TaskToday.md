@@ -4,6 +4,7 @@ status: open
 tags:
 - task
 - personal
+snoozeDate: 2026-11-22
 urgency: 4
 due: 2026-11-22
 priority: P2

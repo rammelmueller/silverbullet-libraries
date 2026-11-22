@@ -22,5 +22,5 @@ ${KanbanUpcoming(
 - **Today · 22 Nov** lane: `TaskToday` (📥 To Do) and `TaskOverdue` (⏳ Waiting, red-tinted card, due 2026-11-05); `⇢ today` in the lane heading normalizes overdue dates
 - **Tomorrow · 23 Nov** lane: empty, with ghost `+`; every day through 30 · Mon renders even when empty
 - **25 · Wed** lane: `TaskRepeat` (weekly) — drag it across lanes (e.g. 30 · Mon) and its due follows the lane; drag it into ✅ Done and it rolls a week instead of settling (`2026-11-25` → `2026-11-29`, card returns to To Do); drop it back into Today and its due normalizes to 2026-11-22
-- `TaskOpen`/`TaskColdOpen` (no due) do not appear
+- `TaskColdOpen` (no snoozeDate) does not appear; the status board hides future-snoozed pages, so `TaskRepeat` shows there only via the ⏰ toggle
 - Dates/fixtures are seeded around 2026-11-22 — refresh fixture due dates as days move on

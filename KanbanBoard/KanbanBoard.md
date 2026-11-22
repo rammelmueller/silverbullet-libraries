@@ -1070,16 +1070,18 @@ function kanbanHandleAdd(detail)
         statusLine = statusKey .. ": " .. val
     end
 
-    -- Optional due date (daily-view add buttons pass the clicked day)
-    local dueLine = nil
-    if detail.due ~= nil then
-        local dueVal = tostring(detail.due)
-        local dueNeedsQuotes = dueVal == ""
-            or dueVal:find("^[!&*%[%]{}|>%%%@\"'%-]")
-        if dueNeedsQuotes then
-            dueVal = '"' .. dueVal:gsub('"', '\\"') .. '"'
+    -- Optional day field: the day-lane add buttons pass the clicked day
+    -- (written to the board's day key, typically snoozeDate)
+    local dayLine = nil
+    if detail.day ~= nil and detail.day ~= "" then
+        local dayKeyField = tostring(detail.dayKey or "snoozeDate")
+        local dayVal = tostring(detail.day)
+        local dayNeedsQuotes = dayVal == ""
+            or dayVal:find("^[!&*%[%]{}|>%%%@\"'%-]")
+        if dayNeedsQuotes then
+            dayVal = '"' .. dayVal:gsub('"', '\\"') .. '"'
         end
-        dueLine = "due: " .. dueVal
+        dayLine = dayKeyField .. ": " .. dayVal
     end
 
     -- Tags the new task must carry: the task tag plus the board's Tags
@@ -1100,7 +1102,7 @@ function kanbanHandleAdd(detail)
 
     local out = {}
     local statusSet = false
-    local dueSet = false
+    local daySet = false
     local hadTagsKey = false
     local inTags = false
     local seenTags = {}
@@ -1148,13 +1150,14 @@ function kanbanHandleAdd(detail)
         if rendered:sub(-1) ~= "\n" then rendered = rendered .. "\n" end
 
         local statusPattern = "^" .. escapeLuaPattern(statusKey) .. "%s*:"
+        local dayPattern = "^" .. escapeLuaPattern(dayKeyField or "snoozeDate") .. "%s*:"
         for line in rendered:gmatch("([^\r\n]*)\r?\n") do
             if statusLine ~= nil and line:match(statusPattern) then
                 table.insert(out, statusLine)
                 statusSet = true
-            elseif dueLine ~= nil and line:match("^due%s*:") then
-                table.insert(out, dueLine)
-                dueSet = true
+            elseif dayLine ~= nil and line:match(dayPattern) then
+                table.insert(out, dayLine)
+                daySet = true
             elseif line:match("^tags%s*:%s*$") then
                 flushTags()
                 inTags = true
@@ -1181,8 +1184,8 @@ function kanbanHandleAdd(detail)
     if statusLine ~= nil and not statusSet then
         table.insert(out, statusLine)
     end
-    if dueLine ~= nil and not dueSet then
-        table.insert(out, dueLine)
+    if dayLine ~= nil and not daySet then
+        table.insert(out, dayLine)
     end
     if not hadTagsKey then
         -- Guarantee a tags list when the template carried none
@@ -1220,11 +1223,11 @@ function kanbanHandleMove(d)
             local content = space.readPage(d.page)
             local rep = kanbanParseRepeat(kanbanReadField(content, "repeat"))
             if rep ~= nil and content ~= nil then
-                local nextDue = kanbanNextDue(rep, kanbanTodayISO())
+                local nextDay = kanbanNextDue(rep, kanbanTodayISO())
                 updatePageFrontmatter(d.page, d.statusKey, tostring(d.firstStatus or ""))
-                if nextDue ~= nil then
-                    updatePageFrontmatter(d.page, "due", nextDue)
-                    editor.flashNotification("Recurring task: next due " .. nextDue, "info")
+                if nextDay ~= nil then
+                    updatePageFrontmatter(d.page, d.dayKey or "snoozeDate", nextDay)
+                    editor.flashNotification("Recurring task: next on " .. nextDay, "info")
                 end
                 kanbanMarkHighlight(d.page, d.boardKey)
                 js.window.setTimeout(function()
@@ -2117,6 +2120,10 @@ end
 function KanbanUpcoming(pageQuery, options)
     local statusKey = "status"
     local days = 7
+    -- The day field the lanes are built from: defaults to snoozeDate so the
+    -- view interoperates with the snooze model of the regular board and the
+    -- shipped task template (users preferring "due" pass {"DayKey","due"})
+    local dayKey = "snoozeDate"
     local addTags = { "task" }
     local doneStatuses = {}
     local columnOrder = {}
@@ -2125,6 +2132,7 @@ function KanbanUpcoming(pageQuery, options)
 
     for _, opt in ipairs(options) do
         if opt[1] == "Days" then days = tonumber(tostring(opt[2])) or 7 end
+        if opt[1] == "DayKey" then dayKey = tostring(opt[2]) end
         if opt[1] == "StatusKey" then statusKey = tostring(opt[2]) end
         if opt[1] == "Columns" then
             for _, colData in ipairs(opt[2] or {}) do
@@ -2170,7 +2178,7 @@ function KanbanUpcoming(pageQuery, options)
     local todayByStatus = {}
     local perDay = {} -- iso -> { status -> { pages } }
     for p in pageQuery do
-        local due = parseDateISO(p.due ~= nil and tostring(p.due) or nil)
+        local due = parseDateISO(p[dayKey] ~= nil and tostring(p[dayKey]) or nil)
         if due ~= nil then
             local iso = string.format("%04d-%02d-%02d", due.year, due.month, due.day)
             local raw = p[statusKey]
@@ -2234,7 +2242,7 @@ function KanbanUpcoming(pageQuery, options)
         local pageName = tostring(p.name or "")
         local displayName = pageName:match("([^/]+)$") or pageName
         local cardClass = "kanban-card kanban-up-card"
-        local pDue = parseDateISO(p.due ~= nil and tostring(p.due) or nil)
+        local pDue = parseDateISO(p[dayKey] ~= nil and tostring(p[dayKey]) or nil)
         if pDue ~= nil then
             local pIso = string.format("%04d-%02d-%02d", pDue.year, pDue.month, pDue.day)
             if pIso < today then
@@ -2294,7 +2302,7 @@ function KanbanUpcoming(pageQuery, options)
             html = html .. cardHtml(p)
         end
         if addGhost then
-            html = html .. '<div class="kb-up-add-card" data-up-due="' .. esc(laneDay or "") .. '" title="Add a task due this day">+</div>'
+            html = html .. '<div class="kb-up-add-card" data-up-day="' .. esc(laneDay or "") .. '" title="Add a task for this day">+</div>'
         end
         html = html .. '</div>'
         html = html .. '</div>'
@@ -2329,7 +2337,7 @@ function KanbanUpcoming(pageQuery, options)
     local html = '<div class="kb-upcoming kb-up-board" data-kanban-root="true"'
         .. ' data-board-key="' .. viewKey .. '"'
         .. ' data-status-key="' .. statusKey .. '"'
-        .. ' data-day-key="due"'
+        .. ' data-day-key="' .. dayKey .. '"'
         .. ' data-first-status="' .. (columnOrder[1] or "") .. '"'
         .. ' data-done-statuses="' .. doneAttr .. '"'
         .. ' data-add-tags="' .. table.concat(addTags, ",") .. '">'
@@ -2405,7 +2413,8 @@ function KanbanUpcoming(pageQuery, options)
             window.dispatchEvent(new CustomEvent("sb-kanban-add-task", {
                 detail: {
                     action: "add",
-                    due: lane && lane.dataset.day ? lane.dataset.day : null,
+                    day: lane && lane.dataset.day ? lane.dataset.day : null,
+                    dayKey: root.dataset.dayKey || "snoozeDate",
                     status: column && column.dataset.status ? column.dataset.status : null,
                     statusKey: root.dataset.statusKey || "status",
                     tags: tags,
@@ -2443,7 +2452,7 @@ if not js.window.kanbanUpListenersAdded then
         for page in d.pages:gmatch("[^\n]+") do
             local current = kanbanReadField(space.readPage(page), "due")
             if current ~= today then
-                updatePageFrontmatter(page, "due", today)
+                updatePageFrontmatter(page, d.dayKey or "snoozeDate", today)
             end
         end
         editor.flashNotification("Overdue tasks moved to today", "info")

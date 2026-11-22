@@ -4,8 +4,8 @@ status: open
 tags:
 - task
 - personal
+snoozeDate: 2026-11-25
 urgency: 5
-due: 2026-11-25
 repeat: weekly
 flags: recurring
 ---
