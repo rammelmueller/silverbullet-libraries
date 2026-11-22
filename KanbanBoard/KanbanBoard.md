@@ -52,6 +52,8 @@ You can define the columns and their corresponding status values in the widget's
 - **Short card names** — cards display only the file name (the part after the last `/` of the page name, e.g. `task/buy-milk` shows as `buy-milk`); links still open the full page
 - **Snooze support** — pages whose `snoozeDate` frontmatter date lies in the future are hidden from the board; the ⏰ button toggles them into view
 - **Per-card snooze** — every card carries a 💤 button that opens the system date picker; the picked date is written to the page's `snoozeDate` field (clearing the picker writes `none`)
+- **Per-card delete** — every card carries a 🗑 button next to the 💤 snooze button; a confirm dialog guards the page deletion
+- **Recurring indicator** — cards with a valid `repeat` frontmatter field show a ↻ badge in their top-right corner (tooltip shows the pattern)
 - **Sorted columns** — cards are sorted within columns by a configurable frontmatter attribute (see Sorting)
 - **HideKeys** — display an attribute value without showing its label (handy for IDs or long text)
 - **Mobile-friendly** — columns hold their minimum width and the board scrolls horizontally on narrow screens instead of squishing
@@ -430,6 +432,42 @@ html[data-theme='light'] .kanban-board .kanban-card[data-snoozed="true"] {
 
 .kanban-snooze-btn:hover {
   opacity: 1;
+}
+
+/* Per-card delete button, next to the snooze button */
+.kanban-del-btn {
+  position: absolute;
+  bottom: 0;
+  right: 26px;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.4;
+  padding: 5px 4px;
+  z-index: 1;
+  line-height: normal;
+  transition: opacity 0.2s, color 0.2s;
+}
+
+.kanban-del-btn:hover {
+  opacity: 1;
+  color: oklch(0.62 0.19 25);
+}
+
+/* Recurring task indicator, top right corner of the card */
+.kanban-repeat-badge {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  font-size: 12px;
+  line-height: normal;
+  color: oklch(0.72 0.17 145);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+html[data-theme='light'] .kanban-repeat-badge {
+  color: oklch(0.55 0.15 145);
+}
 }
 
 /* Currently snoozed cards keep the button visible for un-snoozing */
@@ -1227,6 +1265,18 @@ if not js.window.kanbanListenersAdded then
         kanbanHandleAdd(e.detail)
     end)
 
+    js.window.addEventListener("sb-kanban-delete", function(e)
+        local d = e.detail
+        if d == nil or d.page == nil then return end
+        if editor.confirm("Delete task page " .. tostring(d.page) .. "?") then
+            space.deletePage(d.page)
+            editor.flashNotification("Deleted " .. tostring(d.page), "info")
+            js.window.setTimeout(function()
+                codeWidget.refreshAll()
+            end, 200)
+        end
+    end)
+
     js.window.kanbanListenersAdded = true
 end
 
@@ -1495,6 +1545,18 @@ function kanbanInstallEngine()
                 input.focus();
             }
          });
+
+        // Per-card delete button: confirms in Lua before the page is removed
+        document.addEventListener("click", (e) => {
+            const delBtn = e.target.closest ? e.target.closest('.kanban-del-btn') : null;
+            if (!delBtn) return;
+            e.preventDefault();
+            const card = delBtn.closest('.kanban-card');
+            if (!card || !card.dataset.page) return;
+            window.dispatchEvent(new CustomEvent("sb-kanban-delete", {
+                detail: { action: "delete", page: card.dataset.page }
+            }));
+        });
 
         // Add-task ghost cards: dispatch to the Lua event listener, which
         // prompts for a task name and creates the page
@@ -1894,6 +1956,19 @@ function KanbanBoard(pageQuery, options)
             -- Per-card snooze button (opens the native date picker)
             html = html .. '<div class="kanban-snooze-btn" title="Snooze this task until...">💤</div>'
 
+            -- Per-card delete button, next to the snooze button
+            html = html .. '<div class="kanban-del-btn" title="Delete this task">🗑</div>'
+
+            -- Recurring task indicator in the top right corner
+            local repRaw = p["repeat"]
+            if repRaw ~= nil then
+                if type(repRaw) == "table" then repRaw = table.concat(repRaw, ",") end
+                local repStr = tostring(repRaw)
+                if kanbanParseRepeat(repStr) ~= nil then
+                    html = html .. '<span class="kanban-repeat-badge" title="Repeats: ' .. repStr:gsub('"', '') .. '">↻</span>'
+                end
+            end
+
             -- Custom Fields
             if #fields > 0 then
                 html = html .. '<div class="kanban-card-fields">'
@@ -2179,6 +2254,15 @@ function KanbanUpcoming(pageQuery, options)
         end
         html = html .. '</div>'
         html = html .. '<div class="kanban-snooze-btn" title="Snooze this task until...">💤</div>'
+        html = html .. '<div class="kanban-del-btn" title="Delete this task">🗑</div>'
+        local rv = p["repeat"]
+        if rv ~= nil then
+            if type(rv) == "table" then rv = table.concat(rv, ",") end
+            local repStr = tostring(rv)
+            if kanbanParseRepeat(repStr) ~= nil then
+                html = html .. '<span class="kanban-repeat-badge" title="Repeats: ' .. repStr:gsub('"', '') .. '">↻</span>'
+            end
+        end
         html = html .. '</div>'
         return html
     end
