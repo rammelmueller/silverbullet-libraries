@@ -63,6 +63,7 @@ You can define the columns and their corresponding status values in the widget's
 - Manual frontmatter edits to a page require a widget refresh to appear on the board
 - Status values are matched case-insensitively; pages without a `status` start in the first column, while pages with a status that matches no configured column (e.g. `status: done` on a board without a done column) are not shown at all
 - The `+` add card creates pages from the shipped `TaskTemplate` (installed as `Library/rammelmueller/TaskTemplate`): its frontmatter fields (`urgency`, `snoozeDate`, `creationDate`, …) become part of every new task, with the clicked column's status and the `task` tag plus the board's `Tags` merged in. The `tasks/` prefix comes from the template's `suggestedName`; boards with other query conventions need the handler or template adjusted
+- Because new tasks land under the template's `suggestedName` prefix (`tasks/`), make sure your board query includes them — a query scoped to a specific folder (e.g. `string.startsWith(item.ref, "Tasks/")`) silently hides everything the `+` card or the upcoming view creates
 - Status values are written as plain YAML scalars (`status: done`) and are only quoted when a plain scalar would be ambiguous
 - Chip/snooze state lives in the browser window for the session; reloading the page (or rebooting the client) resets it. Two identical option sets rendered twice on the *same* page share one state key
 
