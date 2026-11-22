@@ -518,7 +518,7 @@ html[data-theme='light'] .kanban-column-colored .kanban-card {
 }
 
 .kanban-lane {
-  padding: 2px 0 10px;
+  padding: 8px 0;
   border-bottom: 1px dashed var(--modal-border-color);
 }
 .kanban-lane:last-child {
@@ -601,13 +601,19 @@ html[data-theme='dark'] .kb-up-reschedule {
 }
 
 .kb-up-row .kanban-cards {
-  min-height: 34px;
+  min-height: 86px;
   gap: 8px;
 }
 
 .kb-up-row .kanban-add-card {
   min-height: 30px;
   font-size: 16px;
+}
+
+/* The lone ghost in an empty column stretches to card height so empty
+   lanes read exactly like a lane holding a single card */
+.kb-up-row .kanban-add-card:only-child {
+  flex-grow: 1;
 }
 
 /* Late cards (overdue, living in the Today lane): red tint that wins over
