@@ -145,7 +145,7 @@ ${KanbanUpcoming(
 * **`Tags`**: (Optional) Extra tags merged into task pages created with the ghost `+` card (present in each lane's first column); such tasks get the lane's day as their `due` and the clicked column's status.
 * **`StatusKey`**: (Optional) The frontmatter attribute column drags write to. Defaults to `"status"`; the lane key (the attribute day-drags rewrite) defaults to `"due"`.
 
-Cards reuse the board's card look (title link, 💤 snooze, tag chips, checkbox). Overdue cards carry a red tint wherever they appear (they live in the Today lane until rescheduled — `⇢ today` in the lane heading normalizes their dates). Today and Tomorrow carry full lane headings; the days after use slim ones. Dragging **within** a lane rewrites the card's status; dragging **across** lanes rewrites its due date to the target day. Undated pages and pages due beyond the horizon do not appear.
+Cards reuse the board's card look (title link, 💤 snooze, tag chips, checkbox). The status titles appear once in a shared header row above the lanes; lanes are separated by a dashed line and columns run continuously through them. Overdue cards carry a red tint wherever they appear (they live in the Today lane until rescheduled — `⇢ today` in the lane heading normalizes their dates). Today and Tomorrow carry full lane headings; the days after use slim ones. Dragging **within** a lane rewrites the card's status; dragging **across** lanes rewrites its due date to the target day. Undated pages and pages due beyond the horizon do not appear.
 
 ### Widget example
 
@@ -506,41 +506,99 @@ html[data-theme='light'] .kanban-column-colored .kanban-card {
 }
 
 /* ---------------------------------
-   KanbanUpcoming: day swim lanes over the status columns
+   KanbanUpcoming: compact day swim lanes
+   One shared header row, continuous columns, lanes separated by a
+   dashed line instead of boxed frames
 ---------------------------------- */
 
-/* Lanes stack vertically; each lane's column row looks like the board */
+.kb-up-header {
+  display: flex;
+  gap: 10px;
+  padding: 0 0 8px;
+}
+
+.kb-up-header-cell {
+  flex: 1;
+  min-width: 250px;
+  font-weight: 700;
+  text-align: center;
+  font-size: 0.95em;
+}
+
+/* Header cells pick up the column accent color when configured */
+.kb-up-header-cell[style] {
+  color: var(--column-card-color);
+}
+
 .kb-up-lanes {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 0;
 }
 
 .kanban-lane {
-  border: 1px solid var(--modal-border-color);
-  border-radius: 10px;
-  padding: 6px 8px 8px;
+  padding: 2px 0 14px;
+  border-bottom: 1px dashed var(--modal-border-color);
+}
+.kanban-lane:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
 }
 
 .kanban-lane-title {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 2px 4px 6px;
-  font-weight: 700;
+  padding: 0 12px 8px;
+  font-weight: 600;
+  font-size: 0.85em;
+  color: var(--root-color);
   white-space: nowrap;
 }
 
 .kanban-lane-count {
-  color: var(--root-color);
   opacity: 0.6;
   font-weight: 400;
 }
 
-/* Full heading for today/tomorrow, slim for the days after */
 .kanban-up-slim .kanban-lane-title {
-  font-size: 0.82em;
-  opacity: 0.75;
+  font-size: 0.78em;
+  opacity: 0.7;
+}
+
+/* Today lane's reschedule button */
+.kb-up-reschedule {
+  background: transparent;
+  border: none !important;
+  color: oklch(0.55 0.19 25);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9em;
+  padding: 0;
+  white-space: nowrap;
+}
+html[data-theme='dark'] .kb-up-reschedule {
+  color: oklch(0.7 0.19 25);
+}
+.kb-up-reschedule:hover { text-decoration: underline; }
+
+/* Column row inside a lane: same flex math as the board's row, but
+   panels stripped so the columns read as one continuous grid */
+.kb-up-row {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.kb-up-row .kanban-column {
+  background: transparent;
+  border-radius: 0;
+  padding: 0 12px;
+}
+
+.kb-up-row .kanban-cards {
+  min-height: 26px;
+  gap: 8px;
 }
 
 /* Late cards (overdue, living in the Today lane): red tint that wins over
@@ -552,29 +610,6 @@ html[data-theme='dark'] .kanban-up-card-late {
 html[data-theme='light'] .kanban-up-card-late {
   background: oklch(0.62 0.19 25 / 0.16) !important;
   border-color: oklch(0.62 0.19 25 / 0.55) !important;
-}
-
-.kb-up-reschedule {
-  background: transparent;
-  border: none !important;
-  color: oklch(0.55 0.19 25);
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 0.85em;
-  padding: 0;
-  white-space: nowrap;
-}
-html[data-theme='dark'] .kb-up-reschedule {
-  color: oklch(0.7 0.19 25);
-}
-.kb-up-reschedule:hover { text-decoration: underline; }
-
-/* Row of columns inside a lane: same look as the board's board row, minus
-   the outer scrolling chrome (the lane already provides the frame) */
-.kb-up-row {
-  padding: 0;
-  border: none;
-  background: transparent;
 }
 
 /* Cards: same building blocks as board cards, plus checkbox and due row */
@@ -2123,15 +2158,15 @@ function KanbanUpcoming(pageQuery, options)
         return html
     end
 
-    -- One status column inside a lane; mirrors the board's column markup
+    -- One status column inside a lane; titles live in the shared header
+    -- row above all lanes, so lanes stay lean (mirrors the board's markup
+    -- otherwise)
     local function laneColumn(status, pages, addGhost, laneDay)
         local colorAttr = ""
         if columnColors[status] then
             colorAttr = ' kanban-column-colored" style="--column-card-color: ' .. columnColors[status]
         end
         local html = '<div class="kanban-column' .. colorAttr .. '" data-status="' .. status .. '">'
-        html = html .. '<div class="kanban-column-title">' .. (columnTitles[status] or status)
-            .. ' (<span class="kanban-col-count">' .. #pages .. '</span>)</div>'
         html = html .. '<div class="kanban-cards">'
         for _, p in ipairs(pages) do
             html = html .. cardHtml(p)
@@ -2176,6 +2211,18 @@ function KanbanUpcoming(pageQuery, options)
         .. ' data-first-status="' .. (columnOrder[1] or "") .. '"'
         .. ' data-done-statuses="' .. doneAttr .. '"'
         .. ' data-add-tags="' .. table.concat(addTags, ",") .. '">'
+
+    -- Shared header row: the status titles appear once, above all lanes
+    html = html .. '<div class="kb-up-header">'
+    for _, status in ipairs(columnOrder) do
+        local colorAttr = ""
+        if columnColors[status] then
+            colorAttr = ' style="--column-card-color: ' .. columnColors[status] .. '"'
+        end
+        html = html .. '<div class="kb-up-header-cell"' .. colorAttr .. '>'
+            .. (columnTitles[status] or status) .. '</div>'
+    end
+    html = html .. '</div>'
 
     html = html .. '<div class="kb-up-lanes">'
 
