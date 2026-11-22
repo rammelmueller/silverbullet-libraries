@@ -145,7 +145,7 @@ ${KanbanUpcoming(
 * **`Days`**: (Optional) Horizon in day lanes, today included. Defaults to `7`.
 * **`Columns`**: (Required) Same syntax as the board's `Columns` — the status columns each lane repeats. Column accent colors apply per lane as on the board.
 * **`Done`**: (Optional) Statuses that count as completion: dragging a card into one of these columns completes it — dragging and dropping into the done column rolls recurring pages forward instead, regular ones simply land there.
-* **`Tags`**: (Optional) Extra tags merged into task pages created with the ghost `+` card (present in each lane's first column); such tasks get the lane's day as their `due` and the clicked column's status.
+* **`Tags`**: (Optional) Same as on the board: a page must carry **all** of these frontmatter tags to show up in the lanes, and new tasks created through the ghost `+` card get them merged (with their day and column). The view also renders the board's toggleable tag chips — chip state is kept per view.
 * **`StatusKey`**: (Optional) The frontmatter attribute column drags write to. Defaults to `"status"`; the lane key (the attribute day-drags rewrite) defaults to `"due"`.
 
 Cards reuse the board's card look (linked title, 💤 snooze, tag chips — no on-card due date, the lane already provides it). The status titles appear once in a shared header row (plain, like the board's), and the column panels run continuously through all lanes so every status reads as one column — lanes are separated by a dashed line drawn across the columns. Overdue cards carry a red tint wherever they appear (they live in the Today lane until rescheduled — `⇢ today` in the lane heading normalizes their dates). Today and Tomorrow carry full lane headings; the days after use slim ones. Dragging **within** a lane rewrites the card's status; dragging **across** lanes rewrites its due date to the target day. Undated pages and pages due beyond the horizon do not appear.
@@ -2124,6 +2124,9 @@ function KanbanUpcoming(pageQuery, options)
     -- view interoperates with the snooze model of the regular board and the
     -- shipped task template (users preferring "due" pass {"DayKey","due"})
     local dayKey = "snoozeDate"
+    -- Tags does double duty like on the board: a page must carry ALL of
+    -- these tags to show up; new tasks created through the ghost + get
+    -- them merged
     local addTags = { "task" }
     local doneStatuses = {}
     local columnOrder = {}
@@ -2175,28 +2178,66 @@ function KanbanUpcoming(pageQuery, options)
     -- status (missing/empty status starts in the first column; statuses
     -- matching no configured column are not shown — same rules as the
     -- board). Every day in the horizon renders, even when empty.
+    -- A page shows only if it carries ALL required tags in its frontmatter
+    -- (the Tags option), mirroring the board's filter
+    local function hasRequiredTags(p)
+        local own = {}
+        local raw = p.tags
+        if type(raw) == "string" then raw = { raw } end
+        if type(raw) == "table" then
+            for _, t in ipairs(raw) do
+                own[tostring(t):gsub("^#", "")] = true
+            end
+        end
+        for _, req in ipairs(addTags) do
+            if not own[req] then return false end
+        end
+        return true
+    end
+
+    -- Tag chips: same rules as the board — every frontmatter tag across the
+    -- view's pages except the required ones and tags carried by every page
+    local totalPages = 0
+    local tagPageCount = {}
+    local function collectTags(p)
+        totalPages = totalPages + 1
+        local raw = p.tags
+        if type(raw) == "string" then raw = { raw } end
+        if type(raw) == "table" then
+            for _, t in ipairs(raw) do
+                local tag = tostring(t):gsub("^#", "")
+                if tag ~= "" and tag ~= "task" then
+                    tagPageCount[tag] = (tagPageCount[tag] or 0) + 1
+                end
+            end
+        end
+    end
+
     local todayByStatus = {}
     local perDay = {} -- iso -> { status -> { pages } }
     for p in pageQuery do
-        local due = parseDateISO(p[dayKey] ~= nil and tostring(p[dayKey]) or nil)
-        if due ~= nil then
-            local iso = string.format("%04d-%02d-%02d", due.year, due.month, due.day)
-            local raw = p[statusKey]
-            local st
-            if raw == nil or raw == "" then
-                st = columnOrder[1]
-            else
-                st = tostring(raw):gsub("^%s*(.-)%s*$", "%1")
-                st = st:lower()
-            end
-            local diff = math.floor((timeFromParts(due) - timeFromParts(parseDateISO(today))) / 86400 + 0.5)
-            if diff < 0 or diff == 0 then
-                todayByStatus[st] = todayByStatus[st] or {}
-                table.insert(todayByStatus[st], p)
-            elseif diff < days then
-                perDay[iso] = perDay[iso] or {}
-                perDay[iso][st] = perDay[iso][st] or {}
-                table.insert(perDay[iso][st], p)
+        if hasRequiredTags(p) then
+            collectTags(p)
+            local due = parseDateISO(p[dayKey] ~= nil and tostring(p[dayKey]) or nil)
+            if due ~= nil then
+                local iso = string.format("%04d-%02d-%02d", due.year, due.month, due.day)
+                local raw = p[statusKey]
+                local st
+                if raw == nil or raw == "" then
+                    st = columnOrder[1]
+                else
+                    st = tostring(raw):gsub("^%s*(.-)%s*$", "%1")
+                    st = st:lower()
+                end
+                local diff = math.floor((timeFromParts(due) - timeFromParts(parseDateISO(today))) / 86400 + 0.5)
+                if diff < 0 or diff == 0 then
+                    todayByStatus[st] = todayByStatus[st] or {}
+                    table.insert(todayByStatus[st], p)
+                elseif diff < days then
+                    perDay[iso] = perDay[iso] or {}
+                    perDay[iso][st] = perDay[iso][st] or {}
+                    table.insert(perDay[iso][st], p)
+                end
             end
         end
     end
@@ -2222,6 +2263,39 @@ function KanbanUpcoming(pageQuery, options)
         table.insert(laneList, kanbanAddDaysISO(today, i))
     end
 
+    -- Chip list like the board's: sorted, minus tags carried by every page
+    local chipTagList = {}
+    for tag, count in pairs(tagPageCount) do
+        if count < totalPages then
+            table.insert(chipTagList, tag)
+        end
+    end
+    table.sort(chipTagList)
+
+    -- Chip toggle state persists per view key (a comma-separated list of
+    -- toggled-off tags), so it survives widget re-renders
+    local tagsOff = {}
+    local tagsOffRaw = js.window[stateK.off]
+    if type(tagsOffRaw) == "string" then
+        for tag in tagsOffRaw:gmatch("[^,%s]+") do
+            tagsOff[tag] = true
+        end
+    end
+
+    -- A page is chip-hidden when any of its tags is toggled off
+    local function isTagHidden(p)
+        local raw = p.tags
+        if type(raw) == "string" then raw = { raw } end
+        if type(raw) == "table" then
+            for _, t in ipairs(raw) do
+                if tagsOff[tostring(t):gsub("^#", "")] then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
     -- Newly added / rescheduled cards glow (same state key scheme)
     local hlPage = js.window[stateK.hlPage]
     local hlStamp = tonumber(js.window[stateK.hlTime] or "")
@@ -2242,6 +2316,9 @@ function KanbanUpcoming(pageQuery, options)
         local pageName = tostring(p.name or "")
         local displayName = pageName:match("([^/]+)$") or pageName
         local cardClass = "kanban-card kanban-up-card"
+        if isTagHidden(p) then
+            cardClass = cardClass .. " kanban-tag-hidden"
+        end
         local pDue = parseDateISO(p[dayKey] ~= nil and tostring(p[dayKey]) or nil)
         if pDue ~= nil then
             local pIso = string.format("%04d-%02d-%02d", pDue.year, pDue.month, pDue.day)
@@ -2252,7 +2329,12 @@ function KanbanUpcoming(pageQuery, options)
         if highlightActive and hlPage == pageName then
             cardClass = cardClass .. " kanban-card-new"
         end
-        local html = '<div class="' .. cardClass .. '" draggable="true" data-page="' .. esc(pageName) .. '">'
+        local cardTags = table.concat((function()
+            local raw = p.tags
+            if type(raw) == "string" then return { raw } end
+            return raw or {}
+        end)(), ",")
+        local html = '<div class="' .. cardClass .. '" draggable="true" data-page="' .. esc(pageName) .. '" data-tags="' .. esc(cardTags) .. '">'
         html = html .. '<div class="kanban-up-card-main">'
         html = html .. '<div class="kanban-name-row">'
         html = html .. '<a class="kanban-card-name" draggable="false" href="/' .. esc(pageName) .. '" title="' .. esc(pageName) .. '">' .. esc(displayName) .. '</a>'
@@ -2350,6 +2432,26 @@ function KanbanUpcoming(pageQuery, options)
     end
     html = html .. '</div>'
 
+    -- Tag chip bar (same interaction as the board): toggle a chip to hide
+    -- every page carrying that tag, per view
+    if #chipTagList > 0 then
+        html = html .. '<div class="kanban-controls kb-up-controls">'
+        for _, tag in ipairs(chipTagList) do
+            local tagEsc = tag:gsub('"', '&quot;')
+            tagEsc = tagEsc:gsub('<', '&lt;')
+            tagEsc = tagEsc:gsub('>', '&gt;')
+            local chipClass = "kanban-tag-chip"
+            local chipTitle = "Hide pages tagged #" .. tag
+            if tagsOff[tag] then
+                chipTitle = "Show pages tagged #" .. tag
+            else
+                chipClass = chipClass .. " active"
+            end
+            html = html .. '<button class="' .. chipClass .. '" data-tag="' .. tagEsc .. '" title="' .. chipTitle .. '">#' .. tagEsc .. '</button>'
+        end
+        html = html .. '</div>'
+    end
+
     html = html .. '<div class="kb-up-lanes">'
 
     -- One lane per day of the horizon; the Today lane also holds everything
@@ -2383,6 +2485,25 @@ function KanbanUpcoming(pageQuery, options)
     (function() {
         if (window.kanbanUpcomingEngineInstalled) return;
         window.kanbanUpcomingEngineInstalled = true;
+
+        // Chip toggles on swimlanes: the shared engine stores the state and
+        // toggles card classes; lane totals need their own recount
+        document.addEventListener("click", (e) => {
+            const chip = e.target.closest ? e.target.closest('.kanban-tag-chip') : null;
+            if (!chip) return;
+            const root = chip.closest('[data-kanban-root]');
+            if (!root || !root.querySelector('.kanban-lane')) return;
+            const off = new Set((window["_kbOff_" + (root.dataset.boardKey || "")] || "")
+                .split(",").filter((t) => t.length > 0));
+            root.querySelectorAll('.kanban-lane').forEach((lane) => {
+                let visible = 0;
+                lane.querySelectorAll('.kanban-card').forEach((card) => {
+                    if (!card.classList.contains('kanban-tag-hidden')) visible = visible + 1;
+                });
+                const countEl = lane.querySelector('.kanban-lane-count');
+                if (countEl) countEl.textContent = '(' + visible + ')';
+            });
+        });
 
         // Bulk reschedule: move every visible overdue card to today
         document.addEventListener("click", (e) => {
