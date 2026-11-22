@@ -519,7 +519,16 @@ html[data-theme='light'] .kanban-column-colored .kanban-card {
 
 .kanban-lane {
   padding: 8px 0;
-  border-bottom: 1px dashed var(--modal-border-color);
+  border-bottom: none !important;
+}
+
+/* Lane rows are horizontal scroll containers; without this Chrome renders
+   a thin scrollbar track line at each lane's bottom edge */
+.kb-up-row {
+  scrollbar-width: none;
+}
+.kb-up-row::-webkit-scrollbar {
+  display: none;
 }
 .kanban-lane:last-child {
   border-bottom: none;
@@ -582,7 +591,9 @@ html[data-theme='dark'] .kb-up-reschedule {
    panels stripped so the columns read as one continuous grid */
 .kb-up-row {
   padding: 0;
-  border: none;
+  /* !important: older renders of this library can still hold a cached
+     stylesheet with a solid border-bottom on this class */
+  border-bottom: none !important;
   background: transparent;
 }
 
