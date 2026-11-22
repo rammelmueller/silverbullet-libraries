@@ -93,6 +93,14 @@ cmd_stop() {
   echo "stopped"
 }
 
+cmd_wipe() {
+  "$SB" --url="$URL" script --file /dev/stdin <<'WIPEEOF'
+system.wipeClient()
+return true
+WIPEEOF
+  echo "client caches wiped"
+}
+
 cmd_status() {
   local pid; pid=$(running_pid)
   echo "server: $([ -n "$pid" ] && echo "running (pid $pid)" || echo "not running")"
@@ -120,6 +128,7 @@ case "${1:-help}" in
   start) cmd_start ;;
   stop) cmd_stop ;;
   restart) cmd_stop; cmd_start ;;
+  wipe) cmd_wipe ;;
   status) cmd_status ;;
   sync) exec python3 "$ROOT/testenv/sync.py" "${@:2}" ;;
   verify) exec python3 "$ROOT/testenv/verify.py" "${@:2}" ;;
@@ -129,5 +138,5 @@ case "${1:-help}" in
   query) "$SB" query "${2:?query needed}";;
   client-logs) "$SB" logs -n 40 ;;
   server-log) tail -n "${2:-40}" "$LOG" ;;
-  help|*) echo "usage: testenv.sh {setup|start|stop|restart|status|sync [Lib...]|verify [Lib...]|reset|shot <page>|lua <code>|query <q>|client-logs|server-log}";;
+  help|*) echo "usage: testenv.sh {setup|start|stop|restart|status|wipe|sync [Lib...]|verify [Lib...]|reset|shot <page>|lua <code>|query <q>|client-logs|server-log}";;
 esac

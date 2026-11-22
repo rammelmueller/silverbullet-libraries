@@ -27,6 +27,10 @@ actual screenshot I (the agent) can view.
 
 ## Layout
 
+The full library-authoring playbook — Space Lua quirks, the task data model,
+engine conventions, publishing and troubleshooting — lives in
+**`testenv/PLAYBOOK.md`**. Read it before library work.
+
 - `testenv.sh` — orchestration (start/stop/status/sync/verify/reset/shot/lua/query)
 - `sync.py` — parses each library's frontmatter (`name:`, `files:`) and maps
   repo files to their installed locations (`Library/rammelmueller/…`), writing

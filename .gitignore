@@ -1,7 +1,8 @@
-.opencode/
+.opencode/*
+!.opencode/skills/
 **/.idea/
 *.iml
 .DS_Store
 .testspace/
-_tmp/
 __pycache__/
+_tmp/
