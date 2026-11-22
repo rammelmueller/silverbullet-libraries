@@ -1,6 +1,8 @@
 # Kanban Demo
 
-This fixture proves the Kanban board cross-page workflow: three task pages under `Dev/Fixtures/` (tagged `task` + `personal` in frontmatter) should render as cards in their `status` columns with tag chips in the top bar.
+This fixture proves the Kanban board cross-page workflow: task pages under `Dev/Fixtures/` (tagged `task` + `personal` in frontmatter) render as cards in their `status` columns with tag chips in the top bar, sorted by urgency (descending; ties break to the oldest first via `SortSecondary`).
+
+Cards are graded by urgency within colored columns: urgency 5 = today's familiar look, higher urgency fades toward solid color (tops out at 20) — compare TaskWaiting (u8) vs TaskToday (u4) vs the fully solid peak.
 
 ${KanbanBoard(
   query[[from item = index.tag "page" where table.includes(item.tags, "task") and string.startsWith(item.ref, "Dev/Fixtures/")]],
@@ -9,16 +11,19 @@ ${KanbanBoard(
     {"Columns", {
       {"open", "📥 To Do","purple"},
       {"waiting", "⏳ Waiting","orange"},
-      {"in progress", "🏃 In Progress", "blue"}
+      {"in progress", "🏃 In Progress", "blue"},
+      {"done", "✅ Done", "green"}
     }},
     {"Tags", {"personal"}},
-    {"Fields", {"due", "priority"}}
+    {"Fields", {"due", "priority"}},
+    {"SortSecondary", "creationDate"},
+    {"Done", {"done"}}
   }
 )}
 
 ## Expected
 
-- **To Do**: `task-open` + `task-cold-open`
-- **Waiting**: `task-waiting`
-- **In Progress**: *(empty column with + prompt)*
-- Top bar chips for distinctive tags (e.g. `#work`), snooze state resets on refresh
+- **To Do**: `TaskOpen` + `TaskColdOpen` + `TaskToday` + `TaskRepeat` sorted by urgency:urgency number — the u4 `TaskToday` sits above the u5 cards' base tone (same as before)
+- **Waiting**: `TaskWaiting` (u8) and `TaskOverdue` (u8) — visibly more solid than u5 cards
+- **Done**: empty with + prompt; dropping `TaskRepeat` (weekly) here rolls it forward: status → open, due → next occurrence strictly after today, brief glow on the destination card; a non-recurring card just moves there
+- Chip/snooze state is per-board now: toggle a chip here and note other boards stay unaffected

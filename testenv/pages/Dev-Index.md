@@ -5,6 +5,7 @@ Local test-space landing page for library development. Synced by `testenv/testen
 | Library | Demo page (fixtures under `Dev/Fixtures/`) |
 | --- | --- |
 | Kanban Board | [[Dev/KanbanDemo]] |
+| Kanban Upcoming (daily view) | [[Dev/UpcomingDemo]] |
 | Reminder | [[Dev/ReminderDemo]] |
 | Dashboard Elements | [[Dev/DashboardDemo]] |
 

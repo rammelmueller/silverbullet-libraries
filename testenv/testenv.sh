@@ -104,9 +104,10 @@ cmd_reset() {
 import os, subprocess, sys
 T = os.environ["SB_TESTDIR"]
 ev = {**os.environ, "XDG_CONFIG_HOME": f"{T}/sb-config"}
-for page in ("Dev/ReminderDemo", "Dev/KanbanDemo", "Dev/DashboardDemo", "Dev/Index",
+for page in ("Dev/ReminderDemo", "Dev/KanbanDemo", "Dev/DashboardDemo", "Dev/UpcomingDemo", "Dev/Index",
              "Dev/Fixtures/RemDue", "Dev/Fixtures/RemFuture",
-             "Dev/Fixtures/TaskOpen", "Dev/Fixtures/TaskWaiting", "Dev/Fixtures/TaskColdOpen"):
+             "Dev/Fixtures/TaskOpen", "Dev/Fixtures/TaskWaiting", "Dev/Fixtures/TaskColdOpen",
+             "Dev/Fixtures/TaskToday", "Dev/Fixtures/TaskOverdue", "Dev/Fixtures/TaskRepeat"):
     subprocess.run([f"{T}/bin/sb", "--url", sys.argv[1], "fs", "rm", f"{page}.md"],
                    env=ev, capture_output=True)
 print("demo pages removed")

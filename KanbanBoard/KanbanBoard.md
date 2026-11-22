@@ -41,13 +41,18 @@ You can define the columns and their corresponding status values in the widget's
 - **Drag & drop** — move cards between columns; the status attribute is updated directly in the page's frontmatter, creating a frontmatter block if the page has none yet
 - **Tag filter** — restrict the board to pages carrying all of the given frontmatter tags (`Tags` option)
 - **Tag chips** — every tag found on the board's pages (except the `Tags`-option tags and tags carried by *all* pages) appears as a toggleable chip in the top bar; switch one off to hide all pages carrying it
+- **Per-board state** — chip filters and the snooze toggle are scoped to each board instance (host page + options); other boards never adopt your filters
 - **Add tasks inline** — a greyed-out `+` card at the end of each column prompts for a task name and creates the page under `tasks/` from the shipped `TaskTemplate` (`${...}` placeholders like dates are resolved), merged with the clicked column's status and tagged `task` plus the board's `Tags`
 - **Customisable columns** — define your own workflow stages with labels, emoji, and optional accent colours per column
+- **Urgency shading** — within accent-colored columns, card opacity follows the `urgency` frontmatter: urgency 5 keeps the familiar look, higher urgency fades toward a fully solid card (tops out at 20); missing or low urgency keeps the anchor tone
+- **Two-key sorting** — cards sort by `SortDefault` (numeric highest first, strings alphabetically) with ties broken by `SortSecondary` (default `creationDate`, oldest first); pages missing a value sort last
+- **Recurring tasks** — a `repeat` frontmatter field (e.g. `weekly`, `2d`, `mo,we,fr`) makes the card roll forward when dropped into a `Done` status: its `due` jumps to the next occurrence strictly after today and the card returns to the first column
+- **Highlight new cards** — freshly added or freshly rescheduled cards glow for a few seconds to be easy to spot in long columns
 - **Custom card fields** — choose which frontmatter attributes are shown on each card (`Fields`)
 - **Short card names** — cards display only the file name (the part after the last `/` of the page name, e.g. `task/buy-milk` shows as `buy-milk`); links still open the full page
 - **Snooze support** — pages whose `snoozeDate` frontmatter date lies in the future are hidden from the board; the ⏰ button toggles them into view
 - **Per-card snooze** — every card carries a 💤 button that opens the system date picker; the picked date is written to the page's `snoozeDate` field (clearing the picker writes `none`)
-- **Sorted columns** — cards are sorted within columns by a configurable frontmatter attribute (default `urgency`)
+- **Sorted columns** — cards are sorted within columns by a configurable frontmatter attribute (see Sorting)
 - **HideKeys** — display an attribute value without showing its label (handy for IDs or long text)
 - **Mobile-friendly** — columns hold their minimum width and the board scrolls horizontally on narrow screens instead of squishing
 
@@ -59,6 +64,7 @@ You can define the columns and their corresponding status values in the widget's
 - Status values are matched case-insensitively; pages without a `status` start in the first column, while pages with a status that matches no configured column (e.g. `status: done` on a board without a done column) are not shown at all
 - The `+` add card creates pages from the shipped `TaskTemplate` (installed as `Library/rammelmueller/TaskTemplate`): its frontmatter fields (`urgency`, `snoozeDate`, `creationDate`, …) become part of every new task, with the clicked column's status and the `task` tag plus the board's `Tags` merged in. The `tasks/` prefix comes from the template's `suggestedName`; boards with other query conventions need the handler or template adjusted
 - Status values are written as plain YAML scalars (`status: done`) and are only quoted when a plain scalar would be ambiguous
+- Chip/snooze state lives in the browser window for the session; reloading the page (or rebooting the client) resets it. Two identical option sets rendered twice on the *same* page share one state key
 
 ## Setup and Configuration
 
@@ -70,6 +76,8 @@ You can define the columns and their corresponding status values in the widget's
     *   **`Columns`**: An ordered list of columns, where each column is a `{status, title}` pair with an optional third element as accent colour (e.g., `{"todo", "📝 To Do", "purple"}`).
     *   **`Tags`**: (Optional) A list of tags. A page must carry **all** of them in its frontmatter to appear on this board.
     *   **`SortDefault`**: (Optional) The frontmatter attribute used to sort cards within columns. Defaults to `"urgency"`. Numeric values sort highest-first, everything else alphabetically; pages without the attribute sort last.
+    *   **`SortSecondary`**: (Optional) The frontmatter attribute that breaks ties of the primary sort, oldest first (ISO dates compare chronologically as strings). Defaults to `"creationDate"`; pass `nil` to disable.
+    *   **`Done`**: (Optional) A list of column statuses that count as task completion, e.g. `{"done", "archived"}`. Only boards with this option take part in recurring-task rolling (see below).
     *   **`Fields`**: (Optional) A list of frontmatter attributes to display on the card. E.g. `{"due", "priority"}`.
     *   **`HideKeys`**: (Optional) Hide certain attribute keys/labels from the card. This can be useful if you have a longer text or a title as attribute and want to display the whole thing.
 
@@ -91,7 +99,46 @@ Every card carries a 💤 button: clicking it opens the system date picker (pre-
 
 ### Tag chips
 
-All frontmatter tags found on the board's pages — except the ones required via the `Tags` option and tags carried by *every* page (those carry no distinguishing information, e.g. a `task` tag the query already enforces) — appear as `#tag` chips in the board's top bar. Chips are toggles: every chip is on by default and its pages are visible; click a chip to hide every page carrying that tag (a page with several tags disappears as soon as any of its tags is toggled off). Chip-hidden pages are excluded from the column counts. Like the snooze toggle, the chip state is kept for the session, survives widget re-renders and is shared by all boards of the session.
+All frontmatter tags found on the board's pages — except the ones required via the `Tags` option and tags carried by *every* page (those carry no distinguishing information, e.g. a `task` tag the query already enforces) — appear as `#tag` chips in the board's top bar. Chips are toggles: every chip is on by default and its pages are visible; click a chip to hide every page carrying that tag (a page with several tags disappears as soon as any of its tags is toggled off). Chip-hidden pages are excluded from the column counts. Like the snooze toggle, the chip state is kept for the session, survives widget re-renders — and is scoped to this board instance only (other boards keep their own chips).
+
+### Recurring tasks
+
+Add a `repeat` frontmatter field to a task page:
+
+```yaml
+---
+status: open
+tags: task, personal
+due: 2026-11-25
+repeat: weekly
+---
+```
+
+Recognised values (case-insensitive, spaces ignored): `daily`, `weekly`, `monthly`, intervals like `3d` / `2w`, or weekday lists such as `mo,we,fr` — Todoist semantics: completing a recurring task schedules the **next occurrence strictly after today** (completion day), so finishing a weekly task late is due next week, not several skipped repeats later. Tasks without a `due` field get one written automatically (tomorrow / the pattern-derived date). After the 29th–31st of a month, `monthly` clamps to the last day of shorter months.
+
+Recurring logic only activates on boards configured with a `Done` status list: **drag the card into a done-designated column** (or tick it in the [[#Upcoming view]]) and the page rolls instead of settling — `due` bumps, `status` resets to the board's first column, and the card glows briefly in its new home. The completed state acts as history through SilverBullet's page revisions.
+
+### Upcoming view
+
+`KanbanUpcoming(pageQuery, options)` renders a day-sectioned task list from the same data, for example:
+
+```lua
+${KanbanUpcoming(
+  query[[from item = index.tag "page" where table.includes(item.tags, "task")]],
+  {
+    {"Days", 7},
+    {"Done", {"done"}},
+    {"Tags", {"personal"}}
+  }
+)}
+```
+
+* **`Days`**: (Optional) Horizon in daily sections after today. Defaults to `7`.
+* **`Done`**: (Optional) Same as on the board: configuring it turns on the row checkboxes. Completing a row rolls recurring pages forward and moves regular ones to the first `Done` status.
+* **`Tags`**: (Optional) Extra tags merged into task pages created with the per-day `+ Add task` buttons; such tasks get the clicked day as their `due`.
+* **`StatusKey`**: (Optional) The frontmatter attribute completion writes to. Defaults to `"status"`.
+
+Sections: an **Overdue** block on top (red, with a one-click **Reschedule** button that moves all overdue rows to today), then one section per day up to `Days` — rows show a linked short title, the due date, a project label derived from the page's folder (e.g. `tasks/personal/foo` → `personal`), tag chips, and a ↻ badge on pages with a `repeat` field. Undated pages and pages due beyond the horizon do not appear.
 
 ### Widget example
 
@@ -293,7 +340,7 @@ taskID: P-17
   border-radius: 2em;
   border: 1px solid var(--modal-border-color);
   background: var(--modal-background-color);
-  color: var(--text-muted);
+  color: var(--root-color);
   font-size: 0.8em;
   cursor: pointer;
   transition: all 0.2s;
@@ -314,7 +361,7 @@ taskID: P-17
   border-radius: 8px;
   border: 1px solid var(--modal-border-color);
   background: var(--modal-background-color);
-  color: var(--text-muted);
+  color: var(--root-color);
   font-size: 0.85em;
   cursor: pointer;
   transition: all 0.2s;
@@ -396,7 +443,7 @@ html[data-theme='light'] .kanban-board .kanban-card[data-snoozed="true"] {
   border: 1px dashed var(--modal-border-color);
   border-radius: 10px;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--root-color);
   font-size: 20px;
   line-height: normal;
   cursor: pointer;
@@ -416,17 +463,185 @@ html[data-theme='light'] .kanban-board .kanban-card[data-snoozed="true"] {
    Column Card Colors (optional accent color per column)
 ---------------------------------- */
 
+/* Urgency opacity ramp: --kanban-u (0..1) is set per card from the urgency
+   attribute; anchors: urgency <= 5 keeps today's look, 20 becomes solid.
+   Missing/low values default to the anchor via the calc fallback (0). */
 html[data-theme='dark'] .kanban-column-colored .kanban-card {
-  background: oklch(from var(--column-card-color) 0.3 0.2 h / 0.35);
-  border-color: oklch(from var(--column-card-color) 0.55 0.2 h / 0.65);
-  box-shadow: 0 0 5px oklch(from var(--column-card-color) 0.3 0.2 h / 0.5);
+  background: oklch(from var(--column-card-color) 0.3 0.2 h / calc(0.35 + 0.65 * var(--kanban-u, 0)));
+  border-color: oklch(from var(--column-card-color) 0.55 0.2 h / calc(0.65 + 0.35 * var(--kanban-u, 0)));
+  box-shadow: 0 0 5px oklch(from var(--column-card-color) 0.3 0.2 h / calc(0.5 + 0.5 * var(--kanban-u, 0)));
 }
 
 html[data-theme='light'] .kanban-column-colored .kanban-card {
-  background: oklch(from var(--column-card-color) 0.95 0.1 h / 0.55);
-  border-color: oklch(from var(--column-card-color) 0.6 0.15 h / 0.75);
-  box-shadow: 0 0 5px oklch(from var(--column-card-color) 0.7 0.15 h / 0.5);
+  background: oklch(from var(--column-card-color) 0.95 0.1 h / calc(0.55 + 0.45 * var(--kanban-u, 0)));
+  border-color: oklch(from var(--column-card-color) 0.6 0.15 h / calc(0.75 + 0.25 * var(--kanban-u, 0)));
+  box-shadow: 0 0 5px oklch(from var(--column-card-color) 0.7 0.15 h / calc(0.5 + 0.5 * var(--kanban-u, 0)));
 }
+
+/* ---------------------------------
+   New-card highlight: a soft glow pulse for a few seconds so freshly added
+   or freshly rescheduled cards are easy to spot in a long column
+---------------------------------- */
+
+@keyframes kanban-new-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 oklch(0.72 0.17 145 / 0);
+    border-color: var(--modal-border-color);
+  }
+  35% {
+    box-shadow: 0 0 10px 2px oklch(0.72 0.17 145 / 0.8);
+    border-color: oklch(0.72 0.17 145);
+  }
+}
+
+.kanban-card-new {
+  animation: kanban-new-glow 1.2s ease-in-out 3;
+}
+
+/* ---------------------------------
+   KanbanUpcoming: Todoist-style day-sectioned task list
+---------------------------------- */
+
+.kb-upcoming {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.kb-upcoming .kb-up-empty {
+  color: var(--root-color);
+  font-style: italic;
+  padding: 8px 4px;
+}
+
+.kb-up-day-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 4px 6px;
+}
+
+.kb-up-day-title {
+  font-weight: 700;
+  color: var(--root-color);
+  font-size: 0.92em;
+}
+
+.kb-up-overdue .kb-up-day-title,
+.kb-up-title-late {
+  color: oklch(0.55 0.19 25);
+}
+
+html[data-theme='dark'] .kb-up-overdue .kb-up-day-title,
+html[data-theme='dark'] .kb-up-title-late {
+  color: oklch(0.68 0.19 25);
+}
+
+.kb-up-reschedule {
+  background: transparent;
+  border: none;
+  color: oklch(0.55 0.19 25);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.88em;
+}
+html[data-theme='dark'] .kb-up-reschedule {
+  color: oklch(0.68 0.19 25);
+}
+.kb-up-reschedule:hover { text-decoration: underline; }
+
+.kb-up-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--modal-border-color);
+}
+
+.kb-up-row .kb-up-check {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border-radius: 50% !important;
+  border: 1.5px solid var(--root-color) !important;
+  background: transparent !important;
+  cursor: pointer;
+  padding: 0 !important;
+}
+.kb-up-row .kb-up-check:hover {
+  border-color: var(--ui-accent-color);
+  box-shadow: 0 0 0 2px oklch(0.72 0.17 145 / 0.25);
+}
+
+.kb-up-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kb-up-title {
+  font-weight: 600;
+  color: var(--primary-color);
+  text-decoration-line: none;
+}
+.kb-up-title:hover { text-decoration-line: underline; }
+
+.kb-up-repeat {
+  margin-left: 8px;
+  font-size: 0.85em;
+  color: var(--root-color);
+}
+
+.kb-up-desc {
+  color: var(--root-color);
+  font-size: 0.9em;
+  margin-top: 2px;
+  word-break: break-word;
+}
+
+.kb-up-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 3px;
+  font-size: 0.85em;
+  color: var(--root-color);
+  flex-wrap: wrap;
+}
+
+.kb-up-due {
+  white-space: nowrap;
+}
+.kb-up-late .kb-up-due {
+  color: oklch(0.55 0.19 25);
+  font-weight: 600;
+}
+html[data-theme='dark'] .kb-up-late .kb-up-due {
+  color: oklch(0.68 0.19 25);
+}
+
+.kb-up-tag {
+  color: var(--root-color);
+}
+.kb-up-tag::first-letter { color: inherit; }
+
+.kb-up-add {
+  background: transparent;
+  border: none;
+  color: var(--root-color);
+  cursor: pointer;
+  font-size: 0.88em;
+  padding: 2px 4px;
+}
+.kb-up-add:hover {
+  color: var(--ui-accent-color);
+}
+
+.kb-up-dayghost {
+  margin: 10px 4px 0;
+}
+
 
 ```
 
@@ -435,6 +650,210 @@ html[data-theme='light'] .kanban-column-colored .kanban-card {
 -- ------------- Helper: Escape Magic Characters for Lua Patterns -------------
 local function escapeLuaPattern(s)
     return s:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
+end
+
+-- ------------- Board identity & per-board state -------------
+-- Boards keep their (tag-chip, snooze-toggle, highlight) state scoped per
+-- board instance: the state key combines the host page name with a hash of
+-- the board's options, so two boards never share filters even when their
+-- options are identical elsewhere in the space.
+
+-- Deterministic serialization of the options table (ipairs order for list
+-- parts, sorted keys for any hash parts), so the same config always hashes
+-- to the same key across re-renders.
+function kanbanSerializeOptions(options)
+    local function ser(v, depth)
+        if depth > 6 then return "…" end
+        local t = type(v)
+        if t == "table" then
+            local parts = {}
+            local maxn = 0
+            for k, _ in pairs(v) do
+                local nk = tonumber(k)
+                if nk and nk > maxn then maxn = nk end
+            end
+            for i = 1, maxn do
+                table.insert(parts, ser(v[i], depth + 1))
+            end
+            local sortedKeys = {}
+            for k, _ in pairs(v) do
+                if tonumber(k) == nil then table.insert(sortedKeys, tostring(k)) end
+            end
+            table.sort(sortedKeys)
+            for _, k in ipairs(sortedKeys) do
+                table.insert(parts, tostring(k) .. "=" .. ser(v[k], depth + 1))
+            end
+            return "{" .. table.concat(parts, ",") .. "}"
+        end
+        return t .. "(" .. tostring(v) .. ")"
+    end
+    return ser(options, 0)
+end
+
+-- djb2-ish string hash (deterministic, decimal-capped)
+function kanbanHash(s)
+    local h = 5381
+    for i = 1, #s do
+        h = (h * 33 + string.byte(s, i)) % 1000000007
+    end
+    return string.format("%d", h)
+end
+
+-- The host page of a widget render, falling back to "" outside page contexts
+function kanbanHostPage()
+    local ok, page = pcall(function() return editor.getCurrentPage() end)
+    if ok and page ~= nil and page ~= "" then
+        return tostring(page)
+    end
+    return ""
+end
+
+-- session-state keys are flat window properties keyed per board:
+--   _kbOff_<key>  toggleable-off tags, comma separated
+--   _kbShow_<key> "1" when the snooze toggle is on
+--   _kbHlP_<key>  highlighted (new/rescheduled) card page name
+--   _kbHlT_<key>  highlight timestamp (os.time)
+function kanbanStateKeys(boardKey)
+    return {
+        off = "_kbOff_" .. boardKey,
+        show = "_kbShow_" .. boardKey,
+        hlPage = "_kbHlP_" .. boardKey,
+        hlTime = "_kbHlT_" .. boardKey,
+    }
+end
+
+-- Register a "newly added / freshly rescheduled" highlight for a card
+function kanbanMarkHighlight(page, boardKey)
+    if boardKey == nil or boardKey == "" then return end
+    local k = kanbanStateKeys(boardKey)
+    js.window[k.hlPage] = tostring(page)
+    js.window[k.hlTime] = tostring(os.time())
+end
+
+-- ------------- Recurring tasks -------------
+-- The repeat frontmatter field supports:
+--   daily | weekly | monthly | Nd | Nw   (integers 1..31, 1..8)
+--   weekday lists like "mo,we,fr" (also mo..su, long names tolerated)
+-- Case and extra spaces are ignored; anything unparsable disables recurrence.
+
+local function parseDateISO(v)
+    if v == nil then return nil end
+    local s = tostring(v)
+    local y, m, d = s:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)")
+    if y == nil then return nil end
+    y, m, d = tonumber(y), tonumber(m), tonumber(d)
+    if y < 1000 or m < 1 or m > 12 or d < 1 or d > 31 then return nil end
+    return { year = y, month = m, day = d }
+end
+
+-- Noon-based os.time for a date table (DST-safe day arithmetic), with
+-- overflow-tolerant normalization: month=13 rolls into January of the next
+-- year, day=32 rolls into the next month, etc.
+local function timeFromParts(p)
+    return os.time({ year = p.year, month = p.month, day = p.day,
+                     hour = 12, min = 0, sec = 0 })
+end
+
+function kanbanTodayISO()
+    local t = os.date("*t")
+    return string.format("%04d-%02d-%02d", t.year, t.month, t.day)
+end
+
+function kanbanAddDaysISO(baseISO, days)
+    local p = parseDateISO(baseISO)
+    if not p then return nil end
+    local t = os.date("*t", timeFromParts(p) + days * 86400)
+    return string.format("%04d-%02d-%02d", t.year, t.month, t.day)
+end
+
+-- Read a single top-level key's value out of the frontmatter text (plain
+-- or double-quoted scalar); used for repeat/due lookups outside of renders.
+function kanbanReadField(content, key)
+    if content == nil then return nil end
+    if content:sub(1, 3) ~= "---" then return nil end
+    local first = true
+    for line in content:gmatch("([^\r\n]*)\r?\n") do
+        if first then
+            first = false -- skip the opening fence
+        elseif line == "---" then
+            break -- closing fence reached
+        else
+            local v = line:match("^" .. key .. "%s*:%s*(.-)%s*$")
+            if v then
+                v = v:gsub('^"(.*)"$', "%1"):gsub("^'(.*)'$", "%1")
+                if v == "" or v:lower() == "none" or v:lower() == "nil" then
+                    return nil
+                end
+                return v
+            end
+        end
+    end
+    return nil
+end
+
+local weekdayMap = {
+    mo = 2, mon = 2, monday = 2,
+    tu = 3, tue = 3, tues = 3, tuesday = 3,
+    we = 4, wed = 4, wednesday = 4,
+    th = 5, thu = 5, thurs = 5, thursday = 5,
+    fr = 6, fri = 6, friday = 6,
+    sa = 7, sat = 7, saturday = 7,
+    su = 1, sun = 1, sunday = 1,
+}
+
+function kanbanParseRepeat(v)
+    if v == nil then return nil end
+    local s = tostring(v):lower():gsub("%s+", "")
+    if s == "" or s == "none" or s == "nil" or s == "false" then return nil end
+    if s == "daily" then return { kind = "days", n = 1 } end
+    local n, unit = s:match("^(%d+)([dw])$")
+    if n then
+        local num = tonumber(n)
+        if unit == "d" then return { kind = "days", n = num } end
+        return { kind = "weeks", n = num }
+    end
+    if s == "weekly" then return { kind = "weeks", n = 1 } end
+    if s == "monthly" then return { kind = "monthly" } end
+    local list, seen = {}, {}
+    for token in s:gmatch("[^,;]+") do
+        local wd = weekdayMap[token]
+        if not wd then return nil end
+        if not seen[wd] then
+            seen[wd] = true
+            table.insert(list, wd)
+        end
+    end
+    if #list == 0 then return nil end
+    table.sort(list)
+    return { kind = "weekdays", list = list }
+end
+
+-- Next due date for a parsed repeat pattern: always the first
+-- occurrence strictly AFTER the base date (Todoist-style; late completion
+-- of a weekly task is due next week, not N skipped weeks later).
+function kanbanNextDue(rep, baseISO)
+    local base = parseDateISO(baseISO) or parseDateISO(kanbanTodayISO())
+    if not base or not rep then return nil end
+    if rep.kind == "days" or rep.kind == "weeks" then
+        local days = rep.kind == "days" and rep.n or rep.n * 7
+        return kanbanAddDaysISO(baseISO, days)
+    elseif rep.kind == "weekdays" then
+        for i = 1, 8 do
+            local candidate = kanbanAddDaysISO(baseISO, i)
+            local t = os.date("*t", timeFromParts(parseDateISO(candidate)))
+            for _, wd in ipairs(rep.list) do
+                if t.wday == wd then return candidate end
+            end
+        end
+        return nil
+    elseif rep.kind == "monthly" then
+        local y, m = base.year, base.month + 1
+        if m > 12 then m = 1; y = y + 1 end
+        local last = os.date("*t", os.time({ year = y, month = m + 1, day = 0, hour = 12 })).day
+        local d = math.min(base.day, last)
+        return string.format("%04d-%02d-%02d", y, m, d)
+    end
+    return nil
 end
 
 -- ------------- Update a single key in a page's frontmatter -------------
@@ -525,7 +944,7 @@ end
 -- status and the board's tags are merged into the result. When the template
 -- page is missing, a minimal frontmatter is built instead.
 function kanbanHandleAdd(detail)
-    if detail == nil or detail.status == nil then return end
+    if detail == nil then return end
     local statusKey = tostring(detail.statusKey or "status")
 
     local name = editor.prompt("Task name", "tasks/")
@@ -540,17 +959,34 @@ function kanbanHandleAdd(detail)
         return
     end
 
-    -- Status value with a minimal YAML-quoting guard
-    local val = tostring(detail.status)
-    local needsQuotes = val == ""
-        or val:find("^%s") or val:find("%s$")
-        or val:find(": ") or val:find(":$")
-        or val:find(" #") or val:find("^#")
-        or val:find("^[!&*%[%]{}|>%%%@\"'%-]")
-    if needsQuotes then
-        val = '"' .. val:gsub('"', '\\"') .. '"'
+    -- Optional status: the board's + card passes one; the daily-view add
+    -- creates unscheduled-by-status tasks with just a due date instead.
+    local statusLine = nil
+    if detail.status ~= nil then
+        -- Status value with a minimal YAML-quoting guard
+        local val = tostring(detail.status)
+        local needsQuotes = val == ""
+            or val:find("^%s") or val:find("%s$")
+            or val:find(": ") or val:find(":$")
+            or val:find(" #") or val:find("^#")
+            or val:find("^[!&*%[%]{}|>%%%@\"'%-]")
+        if needsQuotes then
+            val = '"' .. val:gsub('"', '\\"') .. '"'
+        end
+        statusLine = statusKey .. ": " .. val
     end
-    local statusLine = statusKey .. ": " .. val
+
+    -- Optional due date (daily-view add buttons pass the clicked day)
+    local dueLine = nil
+    if detail.due ~= nil then
+        local dueVal = tostring(detail.due)
+        local dueNeedsQuotes = dueVal == ""
+            or dueVal:find("^[!&*%[%]{}|>%%%@\"'%-]")
+        if dueNeedsQuotes then
+            dueVal = '"' .. dueVal:gsub('"', '\\"') .. '"'
+        end
+        dueLine = "due: " .. dueVal
+    end
 
     -- Tags the new task must carry: the task tag plus the board's Tags
     -- option values, deduplicated
@@ -570,6 +1006,7 @@ function kanbanHandleAdd(detail)
 
     local out = {}
     local statusSet = false
+    local dueSet = false
     local hadTagsKey = false
     local inTags = false
     local seenTags = {}
@@ -614,9 +1051,12 @@ function kanbanHandleAdd(detail)
 
         local statusPattern = "^" .. escapeLuaPattern(statusKey) .. "%s*:"
         for line in rendered:gmatch("([^\r\n]*)\r?\n") do
-            if line:match(statusPattern) then
+            if statusLine ~= nil and line:match(statusPattern) then
                 table.insert(out, statusLine)
                 statusSet = true
+            elseif dueLine ~= nil and line:match("^due%s*:") then
+                table.insert(out, dueLine)
+                dueSet = true
             elseif line:match("^tags%s*:%s*$") then
                 flushTags()
                 inTags = true
@@ -634,12 +1074,17 @@ function kanbanHandleAdd(detail)
     else
         -- Fallback: no template — minimal frontmatter
         bodyText = ""
-        table.insert(out, statusLine)
-        statusSet = true
+        if statusLine ~= nil then
+            table.insert(out, statusLine)
+            statusSet = true
+        end
     end
 
-    if not statusSet then
+    if statusLine ~= nil and not statusSet then
         table.insert(out, statusLine)
+    end
+    if dueLine ~= nil and not dueSet then
+        table.insert(out, dueLine)
     end
     if not hadTagsKey then
         -- Guarantee a tags list when the template carried none
@@ -651,21 +1096,55 @@ function kanbanHandleAdd(detail)
 
     space.writePage(name, "---\n" .. table.concat(out, "\n") .. "\n---\n" .. bodyText)
 
+    kanbanMarkHighlight(name, detail.boardKey)
     editor.flashNotification("Task created: " .. name, "info")
     js.window.setTimeout(function()
         codeWidget.refreshAll()  -- Refresh widget after creation
     end, 200)
 end
 
+-- ------------- Move handler (glue between drag & drop and frontmatter) -------------
+-- Global handler, redefined on every library evaluation so updates apply to
+-- live sessions without a page reload; the listener below is a thin shim.
+-- A recurring task dropped into a Done status rolls forward instead of
+-- settling there: due bumps to the next occurrence after today (Todoist
+-- semantics) and the card returns to the first column.
+function kanbanHandleMove(d)
+    if d == nil or d.page == nil or d.statusKey == nil then return end
+
+    local doneStatuses = tostring(d.doneStatuses or "")
+    if doneStatuses ~= "" then
+        local enteredDone = false
+        for st in doneStatuses:gmatch("[^,%s]+") do
+            if st == tostring(d.newStatus) then enteredDone = true end
+        end
+        if enteredDone then
+            local content = space.readPage(d.page)
+            local rep = kanbanParseRepeat(kanbanReadField(content, "repeat"))
+            if rep ~= nil and content ~= nil then
+                local nextDue = kanbanNextDue(rep, kanbanTodayISO())
+                updatePageFrontmatter(d.page, d.statusKey, tostring(d.firstStatus or ""))
+                if nextDue ~= nil then
+                    updatePageFrontmatter(d.page, "due", nextDue)
+                    editor.flashNotification("Recurring task: next due " .. nextDue, "info")
+                end
+                kanbanMarkHighlight(d.page, d.boardKey)
+                js.window.setTimeout(function()
+                    codeWidget.refreshAll()
+                end, 200)
+                return
+            end
+        end
+    end
+
+    updatePageFrontmatter(d.page, d.statusKey, d.newStatus)
+end
+
 -- ------------- Event Listeners -------------
 if not js.window.kanbanListenersAdded then
     js.window.addEventListener("sb-kanban-dnd-update", function(e)
         if e.detail and e.detail.action == "move" then
-            updatePageFrontmatter(
-                e.detail.page,
-                e.detail.statusKey,
-                e.detail.newStatus
-            )
+            kanbanHandleMove(e.detail)
         end
     end)
 
@@ -682,6 +1161,7 @@ if not js.window.kanbanListenersAdded then
     js.window.addEventListener("sb-kanban-add-task", function(e)
         kanbanHandleAdd(e.detail)
     end)
+
     js.window.kanbanListenersAdded = true
 end
 
@@ -733,6 +1213,8 @@ function KanbanBoard(pageQuery, options)
     local hideKeys = {} -- field keys whose label is hidden on cards, set via {"HideKeys", {"key1","key2"}}
     local requiredTags = {} -- a page must carry all of these frontmatter tags, set via {"Tags", {"tag1","tag2"}}
     local sortDefault = "urgency" -- attribute used to sort cards within columns, set via {"SortDefault", "fieldname"}
+    local sortSecondary = "creationDate" -- second sort key (oldest first), set via {"SortSecondary", "fieldname"}
+    local doneStatuses = {} -- statuses that count as "completed", set via {"Done", {"done","archived"}}
 
     for _, opt in ipairs(options) do
         if opt[1] == "Column" then statusKey = opt[2] end
@@ -750,6 +1232,13 @@ function KanbanBoard(pageQuery, options)
         end
         if opt[1] == "Fields" then fields = opt[2] or {} end
         if opt[1] == "SortDefault" then sortDefault = opt[2] or "urgency" end
+        if opt[1] == "SortSecondary" then sortSecondary = opt[2] or nil end
+        if opt[1] == "Done" then -- statuses that count as task completion
+            for _, st in ipairs(opt[2] or {}) do
+                local s = tostring(st):gsub("^%s*(.-)%s*$", "%1"):lower()
+                if s ~= "" then table.insert(doneStatuses, s) end
+            end
+        end
         if opt[1] == "HideKeys" then -- build a lookup set of keys whose label to hide on cards
             for _, k in ipairs(opt[2] or {}) do
                 hideKeys[tostring(k)] = true
@@ -817,29 +1306,36 @@ function KanbanBoard(pageQuery, options)
         end
     end
 
-    -- Sort each column by the configured attribute: numeric values sort
-    -- highest first (e.g. urgency), everything else alphabetically;
-    -- pages without the attribute sort last.
+    -- Sort each column by the primary configured attribute (SortDefault:
+    -- numeric values highest first, strings alphabetically), ties broken by
+    -- the secondary attribute (SortSecondary, oldest first for ISO dates).
+    -- Pages missing an attribute sort last; missing on both keys = very last.
     local function hasSortValue(v)
         return v ~= nil and v ~= ""
     end
 
-    local function comparePages(a, b)
-        local av = a[sortDefault]
-        local bv = b[sortDefault]
-        local aMissing = not hasSortValue(av)
-        local bMissing = not hasSortValue(bv)
-        if aMissing or bMissing then
-            return (not aMissing) and bMissing
+    local function compareOn(attr, a, b, ascending)
+        local av = hasSortValue(a[attr]) and tostring(a[attr]) or nil
+        local bv = hasSortValue(b[attr]) and tostring(b[attr]) or nil
+        if (av == nil) ~= (bv == nil) then
+            return bv == nil -- the page still having a value sorts first
         end
-        local an = tonumber(tostring(av))
-        local bn = tonumber(tostring(bv))
+        if av == nil then return false end -- both missing: tie on this key
+        local an, bn = tonumber(av), tonumber(bv)
         if an ~= nil and bn ~= nil then
-            return an > bn
+            return ascending and an < bn or an > bn
         end
-        local as = tostring(av)
-        local bs = tostring(bv)
-        return as < bs
+        return ascending and av < bv or av > bv
+    end
+
+    local function comparePages(a, b)
+        if compareOn(sortDefault, a, b, false) then return true end
+        if compareOn(sortDefault, b, a, false) then return false end
+        if sortSecondary then
+            if compareOn(sortSecondary, a, b, true) then return true end
+            if compareOn(sortSecondary, b, a, true) then return false end
+        end
+        return false
     end
 
     for _, status in ipairs(columnOrder) do
@@ -870,10 +1366,16 @@ function KanbanBoard(pageQuery, options)
     end
     table.sort(chipTagList)
 
+    -- Board identity: host page + option hash. All interaction state is
+    -- scoped per board instance (see kanbanStateKeys), so chip filters and
+    -- the snooze toggle stay independent across boards and pages.
+    local boardKey = kanbanHash(kanbanHostPage() .. "|" .. kanbanSerializeOptions(options))
+    local stateK = kanbanStateKeys(boardKey)
+
     -- Chip toggle state persists in the browser window as a comma-separated
     -- list of toggled-off tags, so it survives widget re-renders
     local tagsOff = {}
-    local tagsOffRaw = js.window._kanbanTagsOff
+    local tagsOffRaw = js.window[stateK.off]
     if type(tagsOffRaw) == "string" then
         for tag in tagsOffRaw:gmatch("[^,%s]+") do
             tagsOff[tag] = true
@@ -895,7 +1397,14 @@ function KanbanBoard(pageQuery, options)
     -- below) operates on any board instance purely from the DOM. This keeps
     -- drag & drop working even when SilverBullet re-renders or replaces this
     -- widget's DOM without re-invoking this Lua function.
-    local showSnoozed = (js.window._kanbanShowSnoozed == true)
+    local showSnoozed = (js.window[stateK.show] == "1")
+
+    -- Newly added / freshly rescheduled cards glow for a few seconds so they
+    -- are easy to spot in a long column
+    local hlPage = js.window[stateK.hlPage]
+    local hlStamp = tonumber(js.window[stateK.hlTime] or "")
+    local highlightActive = hlPage ~= nil and hlStamp ~= nil
+        and (os.time() - hlStamp) < 6
 
     -- Tags written to new task pages created via the + ghost card: the task
     -- tag plus the board's Tags option values
@@ -933,7 +1442,15 @@ function KanbanBoard(pageQuery, options)
         chipsHtml = chipsHtml .. '</span>'
     end
 
-    local html = '<div data-kanban-root="true" data-status-key="' .. statusKey .. '">'
+    -- Per-instance identity + recurring-task configuration in data
+    -- attributes, so the DOM-delegated engine can carry them in its events
+    local doneStatusesAttr = table.concat(doneStatuses, ",")
+    local html = '<div data-kanban-root="true"'
+        .. ' data-board-key="' .. boardKey .. '"'
+        .. ' data-status-key="' .. statusKey .. '"'
+        .. ' data-first-status="' .. (columnOrder[1] or "") .. '"'
+        .. (doneStatusesAttr ~= "" and ' data-done-statuses="' .. doneStatusesAttr .. '"' or '')
+        .. '>'
     html = html .. '<div class="kanban-controls">' .. chipsHtml .. '<button class="' .. snoozeBtnClass .. '" title="' .. snoozeBtnTitle .. '">⏰</button></div>'
     html = html .. '<div class="kanban-board' .. (showSnoozed and ' show-snoozed' or '') .. '">'
 
@@ -982,6 +1499,21 @@ function KanbanBoard(pageQuery, options)
             if isTagHidden(p) then
                 cardClass = cardClass .. " kanban-tag-hidden"
             end
+            if highlightActive and hlPage == pageName then
+                cardClass = cardClass .. " kanban-card-new"
+            end
+
+            -- Urgency-driven opacity (colored columns only): the CSS ramp
+            -- anchors at the current look for urgency <= 5 and fades toward
+            -- solid at urgency 20 via --kanban-u (0..1)
+            local urgencyAttr = ""
+            if columnColors[status] then
+                local u = tonumber(tostring(p.urgency)) or 5
+                local f = math.max(0, math.min(1, (u - 5) / 15))
+                if f > 0.001 then
+                    urgencyAttr = string.format(' style="--kanban-u: %.3f"', f)
+                end
+            end
 
             -- Expose a parseable current snoozeDate so the per-card date
             -- picker can pre-fill it
@@ -993,6 +1525,7 @@ function KanbanBoard(pageQuery, options)
 
             html = html .. '<div class="' .. cardClass .. '" draggable="true" data-page="' .. pageNameEsc .. '" data-tags="' .. cardTagsEsc .. '"' ..
                 snoozeDateAttr ..
+                urgencyAttr ..
                 (isSnoozed(p) and ' data-snoozed="true"' or '') .. '>'
 
             -- Clickable Title (link and tooltip keep the full page name)
@@ -1130,6 +1663,12 @@ function KanbanBoard(pageQuery, options)
 
         const getRoot = (el) => (el && el.closest) ? el.closest('[data-kanban-root]') : null;
 
+        // Per-board interaction state: flat window entries keyed by the
+        // board's data-board-key (the Lua side reads the same keys).
+        const bkey = (root) => (root && root.dataset.boardKey) || "";
+        const bsGet = (root, prop) => window["_kb" + prop + "_" + bkey(root)];
+        const bsSet = (root, prop, val) => { window["_kb" + prop + "_" + bkey(root)] = val; };
+
         let draggedCard = null;
         let sourceColumn = null;
         let isDragging = false;
@@ -1164,7 +1703,12 @@ function KanbanBoard(pageQuery, options)
 
             if (page && newStatus) {
                 window.dispatchEvent(new CustomEvent("sb-kanban-dnd-update", {
-                    detail: { action: "move", page: page, statusKey: statusKey, newStatus: newStatus }
+                    detail: {
+                        action: "move", page: page, statusKey: statusKey,
+                        newStatus: newStatus, boardKey: bkey(root),
+                        firstStatus: root.dataset.firstStatus || "",
+                        doneStatuses: root.dataset.doneStatuses || ""
+                    }
                 }));
             }
         };
@@ -1262,7 +1806,7 @@ function KanbanBoard(pageQuery, options)
             if (!board) return;
             board.classList.toggle('show-snoozed');
             const showSnoozed = board.classList.contains('show-snoozed');
-            window._kanbanShowSnoozed = showSnoozed;
+            bsSet(root, "Show", showSnoozed ? "1" : "0");
             toggleBtn.classList.toggle('active', showSnoozed);
             toggleBtn.title = showSnoozed ? "Hide snoozed tasks" : "Show snoozed tasks";
             root.querySelectorAll('.kanban-column').forEach(recount);
@@ -1281,7 +1825,7 @@ function KanbanBoard(pageQuery, options)
             if (!tag) return;
 
             const off = new Set(
-                (window._kanbanTagsOff || "").split(",").filter((t) => t.length > 0),
+                (bsGet(root, "Off") || "").split(",").filter((t) => t.length > 0),
             );
             const nowActive = chip.classList.toggle("active");
             if (nowActive) {
@@ -1291,7 +1835,7 @@ function KanbanBoard(pageQuery, options)
                 off.add(tag);
                 chip.title = "Show pages tagged #" + tag;
             }
-            window._kanbanTagsOff = Array.from(off).join(",");
+            bsSet(root, "Off", Array.from(off).join(","));
 
             root.querySelectorAll(".kanban-card").forEach((card) => {
                 const tags = (card.dataset.tags || "").split(",").filter((t) => t.length > 0);
@@ -1370,7 +1914,8 @@ function KanbanBoard(pageQuery, options)
                     action: "add",
                     statusKey: root.dataset.statusKey,
                     status: addCard.dataset.status,
-                    tags: tags
+                    tags: tags,
+                    boardKey: bkey(root)
                 }
             }));
         });
@@ -1387,6 +1932,327 @@ function KanbanBoard(pageQuery, options)
         display = "block",
         html = html
     }
+end
+
+-- ------------- Upcoming Tasks (Todoist-style daily list) -------------
+-- A vertical day-sectioned list of dated pages: an Overdue section on top,
+-- then one section per day up to the configured horizon. Completion via the
+-- row checkbox (when Done statuses are configured) rolls recurring pages
+-- forward and moves regular ones to the first Done status. Per-day add
+-- buttons create task pages dated to the clicked day.
+
+function KanbanUpcoming(pageQuery, options)
+    local statusKey = "status"
+    local days = 7 -- horizon in daily sections after today
+    local addTags = { "task" }
+    local doneStatuses = {}
+
+    for _, opt in ipairs(options) do
+        if opt[1] == "Days" then days = tonumber(tostring(opt[2])) or 7 end
+        if opt[1] == "StatusKey" then statusKey = tostring(opt[2]) end
+        if opt[1] == "Tags" then
+            for _, t in ipairs(opt[2] or {}) do
+                local tag = tostring(t):gsub("^#", "")
+                if tag ~= "" then table.insert(addTags, tag) end
+            end
+        end
+        if opt[1] == "Done" then
+            for _, st in ipairs(opt[2] or {}) do
+                local s = tostring(st):gsub("^%s*(.-)%s*$", "%1"):lower()
+                if s ~= "" then table.insert(doneStatuses, s) end
+            end
+        end
+    end
+    days = math.max(1, math.min(60, math.floor(days)))
+
+    local today = kanbanTodayISO()
+
+    -- Bucket dated pages: overdue vs. each day inside the horizon; beyond
+    -- the horizon (and undated) pages do not appear.
+    local overdue = {}
+    local perDay = {}
+    for p in pageQuery do
+        local due = parseDateISO(p.due ~= nil and tostring(p.due) or nil)
+        if due ~= nil then
+            local iso = string.format("%04d-%02d-%02d", due.year, due.month, due.day)
+            if iso < today then
+                table.insert(overdue, p)
+            else
+                local diff = math.floor((timeFromParts(due) - timeFromParts(parseDateISO(today))) / 86400 + 0.5)
+                if diff < days then
+                    if perDay[iso] == nil then perDay[iso] = {} end
+                    table.insert(perDay[iso], p)
+                end
+            end
+        end
+    end
+
+    -- Row order within a section: urgency highest first, then creation
+    -- date oldest first; missing values last.
+    local function upCompare(a, b)
+        local av, bv = tonumber(tostring(a.urgency)), tonumber(tostring(b.urgency))
+        if (av == nil) ~= (bv == nil) then return bv == nil end
+        if av ~= nil and av ~= bv then return av > bv end
+        local ac, bc = tostring(a.creationDate or ""), tostring(b.creationDate or "")
+        if (ac == "") ~= (bc == "") then return bc == "" end
+        return ac < bc
+    end
+    table.sort(overdue, upCompare)
+    for _, rows in pairs(perDay) do table.sort(rows, upCompare) end
+
+    -- Sorted day list for stable section order
+    local dayList = {}
+    for iso, _ in pairs(perDay) do table.insert(dayList, iso) end
+    table.sort(dayList)
+
+    -- Human date label like "17 Nov · Today · Tuesday"
+    local function dayLabel(iso)
+        local p = parseDateISO(iso)
+        if not p then return iso end
+        local t = os.date("*t", timeFromParts(p))
+        local niceDate = string.format("%d %s", t.day, os.date("%b", timeFromParts(p)))
+        local relative = ""
+        if iso == today then
+            relative = " · Today"
+        elseif iso == kanbanAddDaysISO(today, 1) then
+            relative = " · Tomorrow"
+        end
+        return niceDate .. relative .. " · " .. os.date("%A", timeFromParts(p))
+    end
+
+    -- The repeat badge, straight from the indexed frontmatter row (repeat
+    -- is a Lua keyword, so access via brackets)
+    local function repeatLabel(p)
+        local rv = p["repeat"]
+        if rv == nil then return nil end
+        if type(rv) == "table" then rv = table.concat(rv, ",") end
+        local s = tostring(rv)
+        if s == "" or kanbanParseRepeat(s) == nil then return nil end
+        return s
+    end
+
+    -- Short tag chip display (not toggleable here)
+    local function tagChipsHtml(p)
+        local raw = p.tags
+        if type(raw) == "string" then raw = { raw } end
+        if type(raw) ~= "table" then return "" end
+        local parts = {}
+        for _, t in ipairs(raw) do
+            local tag = tostring(t):gsub("^#", "")
+            if tag ~= "" and tag ~= "task" then
+                local tagEsc = tag:gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;')
+                table.insert(parts, '<span class="kb-up-tag">#' .. tagEsc .. '</span>')
+            end
+        end
+        return table.concat(parts, " ")
+    end
+
+    -- Project label from the page's folder (tasks/personal/foo → personal)
+    local function projectLabel(pageName)
+        local parts = {}
+        for part in tostring(pageName):gmatch("([^/]+)/") do
+            if part ~= "tasks" then table.insert(parts, part) end
+        end
+        return parts[#parts]
+    end
+
+    local doneAttr = table.concat(doneStatuses, ",")
+
+    local html = '<div class="kb-upcoming" data-up-root="true"'
+        .. ' data-status-key="' .. statusKey .. '"'
+        .. ' data-done-statuses="' .. doneAttr .. '"'
+        .. ' data-add-tags="' .. table.concat(addTags, ",") .. '">'
+
+    -- Overdue section
+    if #overdue > 0 then
+        html = html .. '<div class="kb-up-overdue">'
+        html = html .. '<div class="kb-up-day-heading kb-up-overdue-heading">'
+        html = html .. '<span class="kb-up-day-title">Overdue (' .. #overdue .. ')</span>'
+        html = html .. '<button class="kb-up-reschedule" title="Move all overdue tasks to today">Reschedule</button>'
+        html = html .. '</div>'
+        for _, p in ipairs(overdue) do
+            local pageName = tostring(p.name or "")
+            local pageEsc = pageName:gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;')
+            local shortName = pageName:match("([^/]+)$") or pageName
+            local shortEsc = shortName:gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;')
+            local repeatAttr = repeatLabel(p)
+            local desc = p.description ~= nil and tostring(p.description) or ""
+            local descEsc = desc:gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;')
+            html = html .. '<div class="kb-up-row kb-up-late" data-page="' .. pageEsc .. '">'
+            if doneAttr ~= "" then
+                html = html .. '<button class="kb-up-check" title="Complete this task"></button>'
+            end
+            html = html .. '<div class="kb-up-main">'
+            html = html .. '<a class="kb-up-title kb-up-title-late" href="/' .. pageEsc .. '" title="' .. pageEsc .. '">' .. shortEsc .. '</a>'
+            if repeatAttr ~= nil then
+                html = html .. '<span class="kb-up-repeat" title="Repeats: ' .. repeatAttr:gsub('"', '') .. '">↻ ' .. repeatAttr:gsub('"', '') .. '</span>'
+            end
+            if desc ~= "" then
+                html = html .. '<div class="kb-up-desc">' .. descEsc .. '</div>'
+            end
+            html = html .. '<div class="kb-up-meta">'
+            html = html .. '<span class="kb-up-due">🗓 ' .. tostring(p.due) .. '</span>'
+            local proj = projectLabel(pageName)
+            if proj ~= nil then html = html .. '<span class="kb-up-proj">' .. proj:gsub('"', '') .. '</span>' end
+            html = html .. tagChipsHtml(p)
+            html = html .. '</div></div></div>'
+        end
+        html = html .. '</div>'
+    end
+
+    -- Daily sections
+    for _, iso in ipairs(dayList) do
+        local rows = perDay[iso]
+        html = html .. '<div class="kb-up-day">'
+        html = html .. '<div class="kb-up-day-heading">'
+        html = html .. '<span class="kb-up-day-title">' .. dayLabel(iso) .. '</span>'
+        html = html .. '<button class="kb-up-add" data-up-due="' .. iso .. '" title="Add a task due this day">+ Add task</button>'
+        html = html .. '</div>'
+        for _, p in ipairs(rows) do
+            local pageName = tostring(p.name or "")
+            local pageEsc = pageName:gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;')
+            local shortName = pageName:match("([^/]+)$") or pageName
+            local shortEsc = shortName:gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;')
+            local repeatAttr = repeatLabel(p)
+            local desc = p.description ~= nil and tostring(p.description) or ""
+            local descEsc = desc:gsub('"', '&quot;'):gsub('<', '&lt;'):gsub('>', '&gt;')
+            html = html .. '<div class="kb-up-row" data-page="' .. pageEsc .. '">'
+            if doneAttr ~= "" then
+                html = html .. '<button class="kb-up-check" title="Complete this task"></button>'
+            end
+            html = html .. '<div class="kb-up-main">'
+            html = html .. '<a class="kb-up-title" href="/' .. pageEsc .. '" title="' .. pageEsc .. '">' .. shortEsc .. '</a>'
+            if repeatAttr ~= nil then
+                html = html .. '<span class="kb-up-repeat" title="Repeats: ' .. repeatAttr:gsub('"', '') .. '">↻ ' .. repeatAttr:gsub('"', '') .. '</span>'
+            end
+            if desc ~= "" then
+                html = html .. '<div class="kb-up-desc">' .. descEsc .. '</div>'
+            end
+            html = html .. '<div class="kb-up-meta">'
+            html = html .. '<span class="kb-up-due">🗓 ' .. tostring(p.due) .. '</span>'
+            local proj = projectLabel(pageName)
+            if proj ~= nil then html = html .. '<span class="kb-up-proj">' .. proj:gsub('"', '') .. '</span>' end
+            html = html .. tagChipsHtml(p)
+            html = html .. '</div></div></div>'
+        end
+        html = html .. '<div class="kb-up-dayghost"></div>'
+        html = html .. '</div>'
+    end
+
+    if #overdue == 0 and #dayList == 0 then
+        html = html .. '<div class="kb-up-empty">Nothing scheduled in view.</div>'
+    end
+
+    html = html .. '</div>'
+
+    local upJs = [[
+    (function() {
+        if (window.kanbanUpcomingEngineInstalled) return;
+        window.kanbanUpcomingEngineInstalled = true;
+
+        const upRoot = (el) => (el && el.closest) ? el.closest('[data-up-root]') : null;
+
+        // Row completion: recurring pages roll their due forward, regular
+        // pages move to the first Done status.
+        document.addEventListener("click", (e) => {
+            const check = e.target.closest ? e.target.closest('.kb-up-check') : null;
+            if (!check) return;
+            e.preventDefault();
+            const row = check.closest('.kb-up-row');
+            const root = upRoot(check);
+            if (!row || !root) return;
+            window.dispatchEvent(new CustomEvent("sb-kanban-up-complete", {
+                detail: {
+                    page: row.dataset.page,
+                    statusKey: root.dataset.statusKey || "status",
+                    firstDone: (root.dataset.doneStatuses || "").split(",")[0] || ""
+                }
+            }));
+        });
+
+        // Bulk reschedule: move every visible overdue row to today
+        document.addEventListener("click", (e) => {
+            const btn = e.target.closest ? e.target.closest('.kb-up-reschedule') : null;
+            if (!btn) return;
+            e.preventDefault();
+            const section = btn.closest('.kb-up-overdue');
+            const pages = [];
+            section.querySelectorAll('.kb-up-row').forEach((row) => {
+                if (row.dataset.page) pages.push(row.dataset.page);
+            });
+            window.dispatchEvent(new CustomEvent("sb-kanban-up-reschedule", {
+                detail: { pages: pages.join("\n") }
+            }));
+        });
+
+        // Per-day add task: dispatches to the shared add listener, which
+        // creates the page from the shipped task template with that due date
+        document.addEventListener("click", (e) => {
+            const addBtn = e.target.closest ? e.target.closest('.kb-up-add') : null;
+            if (!addBtn) return;
+            e.preventDefault();
+            const root = upRoot(addBtn);
+            const tags = (root.dataset.addTags || "task").split(",").filter((t) => t.length > 0);
+            window.dispatchEvent(new CustomEvent("sb-kanban-add-task", {
+                detail: {
+                    action: "add",
+                    due: addBtn.dataset.upDue,
+                    tags: tags,
+                    boardKey: ""
+                }
+            }));
+        });
+    })();
+    ]]
+
+    if not js.window.kanbanUpcomingEngineInstalled then
+        local scriptEl = js.window.document.createElement("script")
+        scriptEl.innerHTML = upJs
+        js.window.document.body.appendChild(scriptEl)
+    end
+
+    return widget.new {
+        display = "block",
+        html = html
+    }
+end
+
+-- Upcoming-view Lua handlers. Models its completion semantics on the
+-- board's recurring rules; regular completion just applies the first Done
+-- status. Both handlers refresh widgets via codeWidget.refreshAll().
+if not js.window.kanbanUpListenersAdded then
+    js.window.addEventListener("sb-kanban-up-complete", function(e)
+        local d = e.detail
+        if d == nil or d.page == nil or d.firstDone == "" then return end
+        local content = space.readPage(d.page)
+        local rep = content ~= nil and kanbanParseRepeat(kanbanReadField(content, "repeat")) or nil
+        if rep ~= nil then
+            local nextDue = kanbanNextDue(rep, kanbanTodayISO())
+            if nextDue ~= nil then
+                updatePageFrontmatter(d.page, "due", nextDue)
+                editor.flashNotification("Recurring task: next due " .. nextDue, "info")
+            end
+        else
+            updatePageFrontmatter(d.page, d.statusKey or "status", d.firstDone)
+        end
+        js.window.setTimeout(function()
+            codeWidget.refreshAll()
+        end, 200)
+    end)
+
+    js.window.addEventListener("sb-kanban-up-reschedule", function(e)
+        local d = e.detail
+        if d == nil or d.pages == nil or d.pages == "" then return end
+        local today = kanbanTodayISO()
+        for page in d.pages:gmatch("[^\n]+") do
+            updatePageFrontmatter(page, "due", today)
+        end
+        editor.flashNotification("Overdue tasks moved to today", "info")
+        js.window.setTimeout(function()
+            codeWidget.refreshAll()
+        end, 200)
+    end)
+    js.window.kanbanUpListenersAdded = true
 end
 ```
 

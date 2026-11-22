@@ -51,6 +51,16 @@ TARGETS = {
         "evals": ["Dashboard{{'Columns', 3}, {'Tiles', 'dashboard-demo'}}"],
         "selector": ".dash-board",
     },
+    "KanbanUpcoming": {
+        "demo": "Dev/UpcomingDemo",
+        "smoke": "type(KanbanUpcoming)",
+        "evals": [
+            "KanbanUpcoming(query[[from item = index.tag 'page' where "
+            "table.includes(item.tags, 'task') and string.startsWith(item.ref, "
+            "'Dev/Fixtures/')]], {{'Days', 9}, {'Done', {'done'}}})"
+        ],
+        "selector": ".kb-upcoming",
+    },
 }
 
 
