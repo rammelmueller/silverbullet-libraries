@@ -120,7 +120,7 @@ Recurring logic only activates on boards configured with a `Done` status list: *
 
 ### Upcoming view
 
-`KanbanUpcoming(pageQuery, options)` renders the board as **day swim lanes**: the same status columns you configured for the board, stacked vertically — one lane collecting everything overdue on top, then one lane per day up to the horizon:
+`KanbanUpcoming(pageQuery, options)` renders the board as **day swim lanes**: the same status columns you configured for the board, stacked vertically — the Today lane holds everything current (today's cards plus overdue ones, marked late), followed by one lane per day up to the horizon. Empty days render as empty lanes with their ghost `+` card:
 
 ```lua
 ${KanbanUpcoming(
@@ -139,13 +139,13 @@ ${KanbanUpcoming(
 )}
 ```
 
-* **`Days`**: (Optional) Horizon in day lanes after today. Defaults to `7`.
+* **`Days`**: (Optional) Horizon in day lanes, today included. Defaults to `7`.
 * **`Columns`**: (Required) Same syntax as the board's `Columns` — the status columns each lane repeats. Column accent colors apply per lane as on the board.
 * **`Done`**: (Optional) Statuses that count as completion; configuring it turns on the card checkboxes. Completing a card rolls recurring pages forward and moves regular ones to the first `Done` status.
 * **`Tags`**: (Optional) Extra tags merged into task pages created with the ghost `+` card (present in each lane's first column); such tasks get the lane's day as their `due` and the clicked column's status.
 * **`StatusKey`**: (Optional) The frontmatter attribute column drags write to. Defaults to `"status"`; the lane key (the attribute day-drags rewrite) defaults to `"due"`.
 
-Cards reuse the board's card look (title link, 💤 snooze, tag chips, checkbox). Today and Tomorrow carry full lane headings; the days after use slim ones. Dragging **within** a lane rewrites the card's status; dragging **across** lanes rewrites its due date. The Overdue lane is not a drop target — drag cards out of it (or use its `⇢ today` button) to reschedule. Undated pages and pages due beyond the horizon do not appear.
+Cards reuse the board's card look (title link, 💤 snooze, tag chips, checkbox). Overdue cards carry a red tint wherever they appear (they live in the Today lane until rescheduled — `⇢ today` in the lane heading normalizes their dates). Today and Tomorrow carry full lane headings; the days after use slim ones. Dragging **within** a lane rewrites the card's status; dragging **across** lanes rewrites its due date to the target day. Undated pages and pages due beyond the horizon do not appear.
 
 ### Widget example
 
@@ -543,16 +543,15 @@ html[data-theme='light'] .kanban-column-colored .kanban-card {
   opacity: 0.75;
 }
 
-/* Overdue lane: red accent (drives the kanban-column-colored card tint) */
-.kanban-up-overdue {
-  --column-card-color: oklch(0.62 0.19 25);
+/* Late cards (overdue, living in the Today lane): red tint that wins over
+   the column accent so they stand out inside the merged lane */
+html[data-theme='dark'] .kanban-up-card-late {
+  background: oklch(0.62 0.19 25 / 0.30) !important;
+  border-color: oklch(0.62 0.19 25 / 0.6) !important;
 }
-
-.kb-up-overdue-title {
-  color: oklch(0.55 0.19 25);
-}
-html[data-theme='dark'] .kb-up-overdue-title {
-  color: oklch(0.7 0.19 25);
+html[data-theme='light'] .kanban-up-card-late {
+  background: oklch(0.62 0.19 25 / 0.16) !important;
+  border-color: oklch(0.62 0.19 25 / 0.55) !important;
 }
 
 .kb-up-reschedule {
@@ -2006,11 +2005,13 @@ function KanbanUpcoming(pageQuery, options)
     local viewKey = "up" .. kanbanHash(kanbanHostPage() .. "|up|" .. kanbanSerializeOptions(options))
     local stateK = kanbanStateKeys(viewKey)
 
-    -- Bucket dated pages: overdue lane vs. one lane per day inside the
-    -- horizon; within a lane, cards sit in the column matching their status
-    -- (missing/empty status starts in the first column; statuses matching no
-    -- configured column are not shown — same rules as the board).
-    local overdueByStatus = {}
+    -- Bucket dated pages: everything due before today merges into the
+    -- Today lane (marked late per card), later days get their own lane up
+    -- to the horizon; within a lane, cards sit in the column matching their
+    -- status (missing/empty status starts in the first column; statuses
+    -- matching no configured column are not shown — same rules as the
+    -- board). Every day in the horizon renders, even when empty.
+    local todayByStatus = {}
     local perDay = {} -- iso -> { status -> { pages } }
     for p in pageQuery do
         local due = parseDateISO(p.due ~= nil and tostring(p.due) or nil)
@@ -2024,16 +2025,14 @@ function KanbanUpcoming(pageQuery, options)
                 st = tostring(raw):gsub("^%s*(.-)%s*$", "%1")
                 st = st:lower()
             end
-            if iso < today then
-                overdueByStatus[st] = overdueByStatus[st] or {}
-                table.insert(overdueByStatus[st], p)
-            else
-                local diff = math.floor((timeFromParts(due) - timeFromParts(parseDateISO(today))) / 86400 + 0.5)
-                if diff < days then
-                    perDay[iso] = perDay[iso] or {}
-                    perDay[iso][st] = perDay[iso][st] or {}
-                    table.insert(perDay[iso][st], p)
-                end
+            local diff = math.floor((timeFromParts(due) - timeFromParts(parseDateISO(today))) / 86400 + 0.5)
+            if diff < 0 or diff == 0 then
+                todayByStatus[st] = todayByStatus[st] or {}
+                table.insert(todayByStatus[st], p)
+            elseif diff < days then
+                perDay[iso] = perDay[iso] or {}
+                perDay[iso][st] = perDay[iso][st] or {}
+                table.insert(perDay[iso][st], p)
             end
         end
     end
@@ -2048,14 +2047,16 @@ function KanbanUpcoming(pageQuery, options)
         if (ac == "") ~= (bc == "") then return bc == "" end
         return ac < bc
     end
-    for _, bucket in pairs(overdueByStatus) do table.sort(bucket, upCompare) end
+    for _, bucket in pairs(todayByStatus) do table.sort(bucket, upCompare) end
     for _, dayBucket in pairs(perDay) do
         for _, bucket in pairs(dayBucket) do table.sort(bucket, upCompare) end
     end
 
-    local dayList = {}
-    for iso, _ in pairs(perDay) do table.insert(dayList, iso) end
-    table.sort(dayList)
+    -- Every day in the horizon gets a lane, empty ones included
+    local laneList = {}
+    for i = 0, days - 1 do
+        table.insert(laneList, kanbanAddDaysISO(today, i))
+    end
 
     -- Newly added / rescheduled cards glow (same state key scheme)
     local hlPage = js.window[stateK.hlPage]
@@ -2073,11 +2074,17 @@ function KanbanUpcoming(pageQuery, options)
 
     -- A card in the board look: checkbox (optional), title link, due row,
     -- tag chips, snooze button
-    local function cardHtml(p, isOverdue)
+    local function cardHtml(p)
         local pageName = tostring(p.name or "")
         local displayName = pageName:match("([^/]+)$") or pageName
         local cardClass = "kanban-card kanban-up-card"
-        if isOverdue then cardClass = cardClass .. " kanban-up-card-late" end
+        local pDue = parseDateISO(p.due ~= nil and tostring(p.due) or nil)
+        if pDue ~= nil then
+            local pIso = string.format("%04d-%02d-%02d", pDue.year, pDue.month, pDue.day)
+            if pIso < today then
+                cardClass = cardClass .. " kanban-up-card-late"
+            end
+        end
         if highlightActive and hlPage == pageName then
             cardClass = cardClass .. " kanban-card-new"
         end
@@ -2119,7 +2126,7 @@ function KanbanUpcoming(pageQuery, options)
             .. ' (<span class="kanban-col-count">' .. #pages .. '</span>)</div>'
         html = html .. '<div class="kanban-cards">'
         for _, p in ipairs(pages) do
-            html = html .. cardHtml(p, false)
+            html = html .. cardHtml(p)
         end
         if addGhost then
             html = html .. '<div class="kanban-add-card kb-up-add-card" data-up-due="' .. esc(laneDay or "") .. '" title="Add a task due this day">+</div>'
@@ -2130,24 +2137,23 @@ function KanbanUpcoming(pageQuery, options)
     end
 
     -- A day lane: title + the full column row (reuses the board's row look)
-    local function laneHtml(laneClass, titleHtml, dayIso, byStatus, nodrop)
+    local function laneHtml(laneClass, titleHtml, dayIso, byStatus, showReschedule)
         local total = 0
         for _, status in ipairs(columnOrder) do
             total = total + #(byStatus[status] or {})
         end
         local html = '<div class="kanban-lane' .. (laneClass and ' ' .. laneClass or '') .. '"'
-            .. ' data-day="' .. (dayIso or "") .. '"'
-            .. (nodrop and ' data-nodrop="true"' or '') .. '>'
+            .. ' data-day="' .. (dayIso or "") .. '">'
         html = html .. '<div class="kanban-lane-title' .. (laneClass == "kanban-up-slim" and ' kanban-up-slim-title' or '') .. '">'
         html = html .. titleHtml
         html = html .. '<span class="kanban-lane-count">(' .. total .. ')</span>'
-        if nodrop then
+        if showReschedule then
             html = html .. '<button class="kb-up-reschedule" title="Move all overdue tasks to today">⇢ today</button>'
         end
         html = html .. '</div>'
         html = html .. '<div class="kanban-board kb-up-row">'
         for i, status in ipairs(columnOrder) do
-            html = html .. laneColumn(status, byStatus[status] or {}, (not nodrop) and i == 1, dayIso)
+            html = html .. laneColumn(status, byStatus[status] or {}, i == 1, dayIso)
         end
         html = html .. '</div>'
         html = html .. '</div>'
@@ -2165,30 +2171,29 @@ function KanbanUpcoming(pageQuery, options)
 
     html = html .. '<div class="kb-up-lanes">'
 
-    -- Overdue lane: collects everything due before today, laid out in the
-    -- same status columns; not a drop target (drag cards out to reschedule)
-    html = html .. laneHtml("kanban-up-overdue",
-        '<span class="kb-up-overdue-title">Overdue</span>',
-        "", overdueByStatus, true)
-
-    -- Day lanes: full heading for today and tomorrow, slim afterwards
-    for _, iso in ipairs(dayList) do
-        local p = parseDateISO(iso)
-        local t = os.date("*t", timeFromParts(p))
+    -- One lane per day of the horizon; the Today lane also holds everything
+    -- overdue (marked late per card) — overdue and today are one "current"
+    -- lane. Drops into it normalize the due date to today.
+    for i, iso in ipairs(laneList) do
+        local byStatus
         local titleHtml
-        if iso == today then
+        if i == 1 then
+            byStatus = todayByStatus
+            local p = parseDateISO(iso)
+            local t = os.date("*t", timeFromParts(p))
             titleHtml = 'Today · ' .. string.format("%d %s", t.day, os.date("%b", timeFromParts(p)))
-        elseif iso == tomorrow then
-            titleHtml = 'Tomorrow · ' .. string.format("%d %s", t.day, os.date("%b", timeFromParts(p)))
         else
-            titleHtml = string.format("%d", t.day) .. ' · ' .. os.date("%a", timeFromParts(p))
+            byStatus = perDay[iso] or {}
+            local p = parseDateISO(iso)
+            local t = os.date("*t", timeFromParts(p))
+            if iso == tomorrow then
+                titleHtml = 'Tomorrow · ' .. string.format("%d %s", t.day, os.date("%b", timeFromParts(p)))
+            else
+                titleHtml = string.format("%d", t.day) .. ' · ' .. os.date("%a", timeFromParts(p))
+            end
         end
-        html = html .. laneHtml(iso ~= today and "kanban-up-slim" or nil,
-            titleHtml, iso, perDay[iso] or {}, false)
-    end
-
-    if #dayList == 0 then
-        html = html .. '<div class="kb-up-empty">Nothing scheduled in view.</div>'
+        html = html .. laneHtml(i > 2 and "kanban-up-slim" or nil,
+            titleHtml, iso, byStatus, i == 1)
     end
 
     html = html .. '</div></div>'
@@ -2296,7 +2301,10 @@ if not js.window.kanbanUpListenersAdded then
         if d == nil or d.pages == nil or d.pages == "" then return end
         local today = kanbanTodayISO()
         for page in d.pages:gmatch("[^\n]+") do
-            updatePageFrontmatter(page, "due", today)
+            local current = kanbanReadField(space.readPage(page), "due")
+            if current ~= today then
+                updatePageFrontmatter(page, "due", today)
+            end
         end
         editor.flashNotification("Overdue tasks moved to today", "info")
         js.window.setTimeout(function()
