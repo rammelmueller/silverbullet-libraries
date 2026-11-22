@@ -145,7 +145,7 @@ ${KanbanUpcoming(
 * **`Tags`**: (Optional) Extra tags merged into task pages created with the ghost `+` card (present in each lane's first column); such tasks get the lane's day as their `due` and the clicked column's status.
 * **`StatusKey`**: (Optional) The frontmatter attribute column drags write to. Defaults to `"status"`; the lane key (the attribute day-drags rewrite) defaults to `"due"`.
 
-Cards reuse the board's card look (title link, 💤 snooze, tag chips, checkbox). Each lane repeats the board's column titles, and the column panels run continuously through all lanes so every status reads as one column — lanes are separated by a dashed line drawn across the columns. Overdue cards carry a red tint wherever they appear (they live in the Today lane until rescheduled — `⇢ today` in the lane heading normalizes their dates). Today and Tomorrow carry full lane headings; the days after use slim ones. Dragging **within** a lane rewrites the card's status; dragging **across** lanes rewrites its due date to the target day. Undated pages and pages due beyond the horizon do not appear.
+Cards reuse the board's card look (title link, 💤 snooze, tag chips, checkbox). The status titles appear once in a shared header row (plain, like the board's), and the column panels run continuously through all lanes so every status reads as one column — lanes are separated by a dashed line drawn across the columns. Overdue cards carry a red tint wherever they appear (they live in the Today lane until rescheduled — `⇢ today` in the lane heading normalizes their dates). Today and Tomorrow carry full lane headings; the days after use slim ones. Dragging **within** a lane rewrites the card's status; dragging **across** lanes rewrites its due date to the target day. Undated pages and pages due beyond the horizon do not appear.
 
 ### Widget example
 
@@ -524,6 +524,21 @@ html[data-theme='light'] .kanban-column-colored .kanban-card {
 .kanban-lane:last-child {
   border-bottom: none;
   padding-bottom: 0;
+}
+
+/* Shared header row: same flex math as the columns so the plain titles
+   sit exactly above their bands; no accent colors */
+.kb-up-header {
+  display: flex;
+  gap: 10px;
+  padding: 0 0 8px;
+}
+
+.kb-up-header-cell {
+  flex: 1;
+  min-width: 250px;
+  font-weight: 700;
+  text-align: center;
 }
 
 .kanban-lane-title {
@@ -2161,8 +2176,6 @@ function KanbanUpcoming(pageQuery, options)
             colorAttr = ' kanban-column-colored" style="--column-card-color: ' .. columnColors[status]
         end
         local html = '<div class="kanban-column' .. colorAttr .. '" data-status="' .. status .. '">'
-        html = html .. '<div class="kanban-column-title">' .. (columnTitles[status] or status)
-            .. ' (<span class="kanban-col-count">' .. #pages .. '</span>)</div>'
         html = html .. '<div class="kanban-cards">'
         for _, p in ipairs(pages) do
             html = html .. cardHtml(p)
@@ -2207,6 +2220,14 @@ function KanbanUpcoming(pageQuery, options)
         .. ' data-first-status="' .. (columnOrder[1] or "") .. '"'
         .. ' data-done-statuses="' .. doneAttr .. '"'
         .. ' data-add-tags="' .. table.concat(addTags, ",") .. '">'
+
+    -- One shared header row: the status titles appear once, above all
+    -- swimlanes (styled like the board's plain column titles)
+    html = html .. '<div class="kb-up-header">'
+    for _, status in ipairs(columnOrder) do
+        html = html .. '<div class="kb-up-header-cell">' .. (columnTitles[status] or status) .. '</div>'
+    end
+    html = html .. '</div>'
 
     html = html .. '<div class="kb-up-lanes">'
 
