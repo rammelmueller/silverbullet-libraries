@@ -1,11 +1,17 @@
 # Upcoming Demo
 
-Board-style day view over the fixture tasks (`Dev/Fixtures/*` tagged `task`): an **Overdue** column collecting everything overdue (red cards, `⇢ today` button in the heading), then one column per day through a 9-day horizon — full heading for Today/Tomorrow, slim ones after. Cards use the same look and engine as the kanban board: **drag a card between day columns to move its due date**, 💤 snoozes, the ghost `+` card adds a task due that day, and the circle checkbox completes (recurring pages roll instead).
+The board's status columns repeated per day, stacked vertically: an **Overdue** lane collecting everything overdue (red cards, `⇢ today` button, not a drop target — drag cards out to reschedule), then one lane per day through a 9-day horizon (full headings for Today/Tomorrow, slim ones after). Cards use the same look and drag & drop engine as the kanban board: **drag within a lane to change status, drag across lanes to change the due date**, 💤 snoozes, the ghost `+` card in each lane's first column adds a task due that day, and the circle checkbox completes (recurring pages roll instead).
 
 ${KanbanUpcoming(
   query[[from item = index.tag "page" where table.includes(item.tags, "task") and string.startsWith(item.ref, "Dev/Fixtures/")]],
   {
     {"Days", 9},
+    {"Columns", {
+      {"open", "📥 To Do","purple"},
+      {"waiting", "⏳ Waiting","orange"},
+      {"in progress", "🏃 In Progress", "blue"},
+      {"done", "✅ Done", "green"}
+    }},
     {"Done", {"done"}},
     {"Tags", {"personal"}}
   }
@@ -13,8 +19,8 @@ ${KanbanUpcoming(
 
 ## Expected
 
-- **Overdue**: `TaskOverdue` (red card, due 2026-11-05) with `⇢ today` in the heading; the column itself is not a drop target
-- **Today · 22 Nov**: `TaskToday`; **Tomorrow · 23 Nov** full heading; later days slim (`25 · Wed` etc.)
-- **25 · Wed**: `TaskRepeat` (urgency 5) — click its circle: due rolls a week (2026-11-25 → 2026-11-29) and it re-sorts into that day's column; drag works too: drop it on `30 · Mon` and its due becomes 2026-11-30
+- **Overdue** lane: `TaskOverdue` (red card) sitting in the ⏳ Waiting column, `⇢ today` in the lane heading
+- **Today · 22 Nov** lane: `TaskToday` in 📥 To Do; **Tomorrow · 23 Nov** full heading
+- **25 · Wed** lane: `TaskRepeat` (weekly) — click its circle: due rolls a week and the card moves to that day's lane; drag it into ✅ Done and it rolls instead of settling; drag it across lanes (e.g. 30 · Mon) and its due follows the lane
 - `TaskOpen`/`TaskColdOpen` (no due) do not appear
 - Dates/fixtures are seeded around 2026-11-22 — refresh fixture due dates as days move on
