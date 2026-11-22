@@ -141,11 +141,11 @@ ${KanbanUpcoming(
 
 * **`Days`**: (Optional) Horizon in day lanes, today included. Defaults to `7`.
 * **`Columns`**: (Required) Same syntax as the board's `Columns` — the status columns each lane repeats. Column accent colors apply per lane as on the board.
-* **`Done`**: (Optional) Statuses that count as completion; configuring it turns on the card checkboxes. Completing a card rolls recurring pages forward and moves regular ones to the first `Done` status.
+* **`Done`**: (Optional) Statuses that count as completion: dragging a card into one of these columns completes it — dragging and dropping into the done column rolls recurring pages forward instead, regular ones simply land there.
 * **`Tags`**: (Optional) Extra tags merged into task pages created with the ghost `+` card (present in each lane's first column); such tasks get the lane's day as their `due` and the clicked column's status.
 * **`StatusKey`**: (Optional) The frontmatter attribute column drags write to. Defaults to `"status"`; the lane key (the attribute day-drags rewrite) defaults to `"due"`.
 
-Cards reuse the board's card look (title link, 💤 snooze, tag chips, checkbox). The status titles appear once in a shared header row (plain, like the board's), and the column panels run continuously through all lanes so every status reads as one column — lanes are separated by a dashed line drawn across the columns. Overdue cards carry a red tint wherever they appear (they live in the Today lane until rescheduled — `⇢ today` in the lane heading normalizes their dates). Today and Tomorrow carry full lane headings; the days after use slim ones. Dragging **within** a lane rewrites the card's status; dragging **across** lanes rewrites its due date to the target day. Undated pages and pages due beyond the horizon do not appear.
+Cards reuse the board's card look (linked title, 💤 snooze, tag chips — no on-card due date, the lane already provides it). The status titles appear once in a shared header row (plain, like the board's), and the column panels run continuously through all lanes so every status reads as one column — lanes are separated by a dashed line drawn across the columns. Overdue cards carry a red tint wherever they appear (they live in the Today lane until rescheduled — `⇢ today` in the lane heading normalizes their dates). Today and Tomorrow carry full lane headings; the days after use slim ones. Dragging **within** a lane rewrites the card's status; dragging **across** lanes rewrites its due date to the target day. Undated pages and pages due beyond the horizon do not appear.
 
 ### Widget example
 
@@ -601,7 +601,7 @@ html[data-theme='dark'] .kb-up-reschedule {
 }
 
 .kb-up-row .kanban-cards {
-  min-height: 86px;
+  min-height: 64px;
   gap: 8px;
 }
 
@@ -634,39 +634,6 @@ html[data-theme='light'] .kanban-up-card-late {
 
 .kanban-up-card-main {
   min-width: 0;
-}
-
-.kanban-up-card .kb-up-check {
-  position: absolute;
-  top: 10px;
-  right: 34px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50% !important;
-  border: 1.5px solid var(--root-color) !important;
-  background: transparent !important;
-  cursor: pointer;
-  padding: 0 !important;
-  opacity: 0.55;
-}
-.kanban-up-card .kb-up-check:hover {
-  opacity: 1;
-  border-color: var(--ui-accent-color) !important;
-  box-shadow: 0 0 0 2px oklch(0.72 0.17 145 / 0.25);
-}
-
-.kanban-up-due-field .kanban-up-due {
-  color: var(--root-color);
-  opacity: 0.8;
-  font-size: 0.9em;
-}
-.kanban-up-card-late .kanban-up-due {
-  color: oklch(0.55 0.19 25);
-  font-weight: 700;
-  opacity: 1;
-}
-html[data-theme='dark'] .kanban-up-card-late .kanban-up-due {
-  color: oklch(0.7 0.19 25);
 }
 
 .kanban-up-tag {
@@ -2147,12 +2114,8 @@ function KanbanUpcoming(pageQuery, options)
             cardClass = cardClass .. " kanban-card-new"
         end
         local html = '<div class="' .. cardClass .. '" draggable="true" data-page="' .. esc(pageName) .. '">'
-        if #doneStatuses > 0 then
-            html = html .. '<button class="kb-up-check" title="Complete this task"></button>'
-        end
         html = html .. '<div class="kanban-up-card-main">'
         html = html .. '<a class="kanban-card-name" draggable="false" href="/' .. esc(pageName) .. '" title="' .. esc(pageName) .. '">' .. esc(displayName) .. '</a>'
-        html = html .. '<div class="kanban-card-field kanban-up-due-field"><span class="kanban-up-due">🗓 ' .. esc(p.due) .. '</span></div>'
         local raw = p.tags
         if type(raw) == "string" then raw = { raw } end
         if type(raw) == "table" then
@@ -2269,24 +2232,6 @@ function KanbanUpcoming(pageQuery, options)
         if (window.kanbanUpcomingEngineInstalled) return;
         window.kanbanUpcomingEngineInstalled = true;
 
-        // Card completion: recurring pages roll their due forward, regular
-        // pages move to the first Done status (handled in Lua).
-        document.addEventListener("click", (e) => {
-            const check = e.target.closest ? e.target.closest('.kb-up-check') : null;
-            if (!check) return;
-            e.preventDefault();
-            const row = check.closest('.kanban-card');
-            const root = check.closest('[data-kanban-root]');
-            if (!row || !root) return;
-            window.dispatchEvent(new CustomEvent("sb-kanban-up-complete", {
-                detail: {
-                    page: row.dataset.page,
-                    statusKey: root.dataset.statusKey || "status",
-                    firstDone: (root.dataset.doneStatuses || "").split(",")[0] || ""
-                }
-            }));
-        });
-
         // Bulk reschedule: move every visible overdue card to today
         document.addEventListener("click", (e) => {
             const btn = e.target.closest ? e.target.closest('.kb-up-reschedule') : null;
@@ -2343,29 +2288,10 @@ function KanbanUpcoming(pageQuery, options)
     }
 end
 
--- Upcoming-view Lua handlers. Completion models the board's recurring
--- rules; regular completion applies the first Done status. The bulk
--- reschedule moves every overdue page to today. Both refresh afterwards.
+-- Upcoming-view Lua handler: the bulk reschedule moves every overdue
+-- page to today. Completion itself happens through the shared move
+-- handler (drag into a Done column; recurring pages roll).
 if not js.window.kanbanUpListenersAdded then
-    js.window.addEventListener("sb-kanban-up-complete", function(e)
-        local d = e.detail
-        if d == nil or d.page == nil or d.firstDone == "" then return end
-        local content = space.readPage(d.page)
-        local rep = content ~= nil and kanbanParseRepeat(kanbanReadField(content, "repeat")) or nil
-        if rep ~= nil then
-            local nextDue = kanbanNextDue(rep, kanbanTodayISO())
-            if nextDue ~= nil then
-                updatePageFrontmatter(d.page, "due", nextDue)
-                editor.flashNotification("Recurring task: next due " .. nextDue, "info")
-            end
-        else
-            updatePageFrontmatter(d.page, d.statusKey or "status", d.firstDone)
-        end
-        js.window.setTimeout(function()
-            codeWidget.refreshAll()
-        end, 200)
-    end)
-
     js.window.addEventListener("sb-kanban-up-reschedule", function(e)
         local d = e.detail
         if d == nil or d.pages == nil or d.pages == "" then return end
