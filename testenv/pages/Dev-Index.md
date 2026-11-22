@@ -8,5 +8,6 @@ Local test-space landing page for library development. Synced by `testenv/testen
 | Kanban Upcoming (daily view) | [[Dev/UpcomingDemo]] |
 | Reminder | [[Dev/ReminderDemo]] |
 | Dashboard Elements | [[Dev/DashboardDemo]] |
+| Kanban doctor (diagnostics) | [[Dev/KanbanDoctor]] |
 
 Ship checks: library pages live under `Library/rammelmueller/…`, the repository page at [[Library/Repository/rammelmueller]] (synced from the repo's `REPO.md`).
