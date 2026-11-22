@@ -616,14 +616,32 @@ html[data-theme='dark'] .kb-up-reschedule {
   gap: 8px;
 }
 
-.kb-up-row .kanban-add-card {
+.kb-up-add-card {
   min-height: 30px;
   font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--modal-border-color);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--root-color);
+  line-height: normal;
+  cursor: pointer;
+  opacity: 0.5;
+  transition: all 0.2s;
+  user-select: none;
+}
+
+.kb-up-add-card:hover {
+  opacity: 1;
+  color: var(--ui-accent-color);
+  border-color: var(--ui-accent-color);
 }
 
 /* The lone ghost in an empty column stretches to card height so empty
    lanes read exactly like a lane holding a single card */
-.kb-up-row .kanban-add-card:only-child {
+.kb-up-add-card:only-child {
   flex-grow: 1;
 }
 
@@ -1061,13 +1079,17 @@ function kanbanHandleAdd(detail)
     local bodyFn = nil
 
     if space.pageExists(templateName) then
-        local tpl, fmOrBlock = template.fromPage(templateName)
-        bodyFn = tpl
-        if type(fmOrBlock) == "string" then
-            block = fmOrBlock
-        elseif type(fmOrBlock) == "table" and type(fmOrBlock.frontmatter) == "string" then
-            block = fmOrBlock.frontmatter
-        end
+        -- never let a missing/broken template kill the add: fall back to
+        -- the minimal frontmatter instead
+        pcall(function()
+            local tpl, fmOrBlock = template.fromPage(templateName)
+            bodyFn = tpl
+            if type(fmOrBlock) == "string" then
+                block = fmOrBlock
+            elseif type(fmOrBlock) == "table" and type(fmOrBlock.frontmatter) == "string" then
+                block = fmOrBlock.frontmatter
+            end
+        end)
     end
 
     if block ~= nil then
@@ -2174,7 +2196,7 @@ function KanbanUpcoming(pageQuery, options)
             html = html .. cardHtml(p)
         end
         if addGhost then
-            html = html .. '<div class="kanban-add-card kb-up-add-card" data-up-due="' .. esc(laneDay or "") .. '" title="Add a task due this day">+</div>'
+            html = html .. '<div class="kb-up-add-card" data-up-due="' .. esc(laneDay or "") .. '" title="Add a task due this day">+</div>'
         end
         html = html .. '</div>'
         html = html .. '</div>'

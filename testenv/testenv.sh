@@ -75,7 +75,7 @@ cmd_start() {
   if running_pid >/dev/null; then echo "already running (pid $(running_pid))"; return 0; fi
   if [ ! -x "$SERVER" ]; then die "server binary missing ($SERVER) — run setup"; fi
   mkdir -p "$T/log" "$T/shots"
-  setsid nohup "$SERVER" -p "$PORT" "$T/data" > "$LOG" 2>&1 &
+  setsid nohup env SB_DISABLE_SERVICE_WORKER=1 "$SERVER" -p "$PORT" "$T/data" > "$LOG" 2>&1 &
   for _ in $(seq 1 40); do
     curl -s -o /dev/null "$URL/" && echo "server ready (pid $(running_pid)) at $URL" && return 0
     sleep 0.5

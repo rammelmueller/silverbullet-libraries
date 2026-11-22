@@ -53,7 +53,9 @@ def frontmatter(text):
 
 def write_page(page, source, results):
     data = source.read_text()
-    r = sb("fs", "write", f"{page}.md", "--overwrite", "--file", str(source))
+    base = page.rsplit('/', 1)[-1]
+    target = page + '.md' if '.' not in base else page
+    r = sb("fs", "write", target, "--overwrite", "--file", str(source))
     status = "ok"
     detail = ""
     if r.returncode == 0:
@@ -64,7 +66,7 @@ def write_page(page, source, results):
     else:
         status = "FAILED"
         detail = (r.stderr or r.stdout or f"exit {r.returncode}").strip()
-    results.append((page, status, detail,))
+    results.append((target[:-3] if target.endswith(".md") else target, status, detail,))
     return r.returncode
 
 
@@ -111,6 +113,8 @@ def main():
             if not src.is_file():
                 print(f"[MISSING  ] {f} (listed in {d.name}.md frontmatter)")
                 continue
+            # files: entries carry their own suffix (.md, .plug.js, ...) — no
+            # implicit .md append here, that would double up
             worst = max(worst, sync_target(f"{target_dir}/{f}", src, results))
 
     if not only or "REPO" in only or "all" in only:
