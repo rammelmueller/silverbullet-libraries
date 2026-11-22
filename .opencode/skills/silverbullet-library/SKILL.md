@@ -1,44 +1,46 @@
 ---
 name: silverbullet-library
-description: "Use when working in the silverbullet-libraries repo, or on any SilverBullet space-lua library: creating or editing libraries, the testenv loop (sync/verify/wipe), troubleshooting boards or the KanbanUpcoming swimlane view, task data model questions (snoozeDate/repeat/tags), or publishing a library."
+description: "Use when working in the silverbullet-libraries repo, or on any SilverBullet space-lua library: creating or editing libraries, running the testenv loop (sync/verify/wipe), verifying widgets, troubleshooting queries or rendering, and publishing a library."
 ---
 
-# SilverBullet library development
+# SilverBullet library development (meta)
 
-The canonical playbook lives in this repo — read it first:
+The mechanics for working on space-lua libraries in this repo — what a
+library is, how to test and verify it, how to author widgets reliably, and
+how to troubleshoot. The canonical playbook lives in this repo — read it
+first:
 
     testenv/PLAYBOOK.md
 
-`AGENTS.md` in the repo root adds environment-specific notes (port grants,
-profile, binaries). The playbook covers:
+`AGENTS.md` in the repo root adds environment-specific notes (binaries,
+port grants, profile, per-session server lifecycle). Highlights:
 
-- **The testing loop**: `testenv/testenv.sh start → sync [Lib] → verify [Lib] →
-  view screenshots in .testspace/shots/`, plus `wipe` for stale widget/style
-  caches and `reset` for fixture pages. The server starts with
-  `SB_DISABLE_SERVICE_WORKER=1` — keep it that way (browser two-way sync
-  replays stale space state otherwise).
-- **Space Lua 2.12.1 quirks**: `string.startsWith` camelCase, lua-keyword page
-  keys via `p["repeat"]`, `index.tags()` as a query collection, no lint-on-write
-  (silent parse errors — always `sync`+`verify`), `sb` uses `eval`/`script`
-  (no `lua`, no `--rendered`), screenshots via `sb script` navigation +
-  `sb screenshot [--selector]`, `space add` is interactive-only.
-- **Task data model**: page = task; `snoozeDate` is the day field everywhere
-  (upcoming lanes, recurring roll, reschedule; `{"DayKey", …}` option to
-  override); `repeat` grammar is Todoist-style with next-occurrence-after-today
-  and month-end clamp; frontmatter tags only (body `#hashtags` never match
-  page queries); `Done` option gates completion columns; board queries must
-  include the template's `tasks/` prefix for ghost-added tasks.
-- **Widget engine conventions**: one DOM-delegated shared engine plus
-  view-specific engines; Lua listeners are thin shims dispatching to global
-  handlers; per-instance state under `js.window["_kb<Prop>_<boardKey>]`;
-  unique event-source class names per widget (double-fire otherwise);
-  `kanban-name-row` flex wrapper when block-level titles need inline badges.
-- **Troubleshooting**: `Dev/KanbanDoctor` page (query-only, works in any
-  space — body hashtags vs frontmatter, index visibility), `sb lua` checks,
-  client log scans, and the session-proven failure catalog (sync `.md.md`
-  double suffix, ghost double-fire, stale space-style cache duplicates).
+- **Loop**: `testenv/testenv.sh start → sync [Lib] → verify [Lib] → view
+  screenshots in .testspace/shots/`, plus `wipe` for stale widget/style
+  caches (old renders persist client-side) and `reset` for fixture pages.
+  Server starts with `SB_DISABLE_SERVICE_WORKER=1` — browser two-way sync
+  would replay stale space state.
+- **Space Lua 2.12.1 quirks**: `string.startsWith` camelCase, lua-keyword
+  page keys via `p["repeat"]`-style bracket access, `index.tags()` as a
+  query collection, no lint-on-write (silent parse errors — always
+  `sync`+`verify` and check `sb logs`), `sb` uses `eval`/`script` with
+  navigation-based screenshots, `space add` is interactive-only.
+- **Widget authoring**: DOM-delegated engines installed once behind a flag
+  and callable by every widget variant; thin Lua shims dispatching to
+  global handlers; per-instance state hashed from page + options under
+  `js.window[…]; unique event-source class names (double-fire otherwise);
+  flex rows for inline indicators next to block-level titles; pcall guards
+  around optional APIs; YAML-safe frontmatter writes; configurable field
+  keys via options rather than hardcoded frontmatter names.
+- **Model gotchas that bite every library**: body `#hashtags` never match
+  page-tag queries (frontmatter only); a template's `suggestedName`
+  location must be included in widget queries or created pages stay
+  invisible; interactive syscalls need stubs in headless tests.
+- **Troubleshooting**: query-only diagnostics pages (tag list, pages
+  carrying a tag, recent pages as the query engine sees them) can be
+  dropped into any space; `sb logs` and reboot-scans for silent errors.
 
-When creating a NEW library: follow the playbook's "What a library is here"
-checklist (single page, matching `name:` frontmatter, `files:` for templates,
-`REPO.md` listing with the full blob URI) and add demo + fixture pages to
-`testenv/pages/` plus the new entry to `testenv/verify.py`'s TARGETS.
+Creating a NEW library: follow the playbook's checklist (single page with
+matching `name:`, `files:` for real siblings, `REPO.md` listing with the
+full blob URI) and add demo + fixture pages under `testenv/pages/` plus an
+entry in `testenv/verify.py`'s TARGETS.

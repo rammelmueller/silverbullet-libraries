@@ -1,114 +1,134 @@
 # SilverBullet Library Authoring Playbook
 
-Everything a session needs to create, change, test and publish libraries in
-this repo — plus the 2.12.1-specific quirks that cost us debugging time.
-Read this before touching library code.
+The meta-knowledge for creating, changing, testing and publishing
+space-lua libraries in this repo — the mechanics, not any specific
+library's content. Read before touching library code.
 
 ## What a library is here
 
-- **One page per library** (`KanbanBoard/KanbanBoard.md`): logic via
-  `space-lua` block(s), styling via `space-style` block(s), rendered widget
-  HTML through `widget.new{ html = ... }`.
-- **Frontmatter**: `name:` must match the page's installed path
-  (`Library/rammelmueller/<Name>`); `files:` lists sibling pages shipped
-  alongside (templates); repeated content lives in the page itself.
-- **Repo listing**: every library must appear in `REPO.md` (data block with
-  `uri` = full `https://github.com/owner/repo/blob/main/…` — the `github:`
-  short scheme drops path segments).
-- Page templates: `tags: meta/template/page` + `suggestedName`, `command`,
-  `key`, `frontmatter: |` block with `${...}` interpolations
-  (`${date.today()}` resolves at creation).
+- **One page per library** (`<Folder>/<Name>.md`): logic in `space-lua`
+  block(s), styling in `space-style` block(s), rendered output through
+  `widget.new{ html = … }`.
+- **Frontmatter**: `name:` must match the page's installed path exactly
+  (`Library/<user>/<Name>`); `files:` lists sibling pages shipped alongside
+  (templates, assets) — they live at the same folder level in this repo.
+- **Repo listing**: every library must appear in `REPO.md` as a data block
+  with `uri` = full `https://github.com/owner/repo/blob/main/…` form (the
+  `github:` short scheme drops path segments).
+- Page templates inside a library: `tags: meta/template/page`,
+  `suggestedName`, `command`, `key`, and a `frontmatter: |` block whose
+  `${…}` interpolations (`${date.today()}`) resolve at page creation.
+- Definition calls (`tag.define`, `config.set`) need a `-- boot: true`
+  comment line in that `space-lua` block so they apply before indexing.
 
 ## The testing loop (testenv/)
 
 ```bash
-testenv/testenv.sh start        # server on :3040 (lai per session)
+testenv/testenv.sh start        # server on the configured port (per session)
 testenv/testenv.sh sync [Lib]   # repo → space via `sb fs write`
 testenv/testenv.sh verify [Lib] # smoke + widget evals + reboot log scan + screenshots
-testenv/testenv.sh wipe         # system.wipeClient() — clears stale widget/CSS caches
+testenv/testenv.sh wipe         # system.wipeClient() — clears stale widget/style caches
 testenv/testenv.sh reset        # rm + resync demo/fixture pages
 ```
 
 - Loop: edit in repo → `sync` → `verify` → **view the PNGs**
-  (`.testspace/shots/`) → repeat. All four libraries must stay PASS.
-- `sync` writes pages through SilverBullet itself → the space reloads
-  scripts instantly. **2.12.1 has no lint-on-write and parse errors are
-  silent** — a broken `space-lua` block loads nothing and nothing tells you;
-  `sync`+`verify` (or `sb logs`) is the only signal.
-- `wipe` matters: older renders of the library keep living in the client's
-  widget/style caches — when CSS seems ignored, `wipe` first.
-- Headless checks run through the Runtime API (system Chromium found via
-  `chromium-spawn`, which pins the CDP port — sandbox denies `bind(0)`).
-- Server env in `testenv.sh start`: `SB_DISABLE_SERVICE_WORKER=1` — without it
-  the browser's two-way sync replays stale space state (resurrecting deleted
-  files, flipping writes). Never remove this in the test space.
-- Never write files into `.testspace/data/space/` manually for debugging —
-  any `.md` there becomes a live space page (style blocks inside it apply
-  space-wide; we once chased a phantom border that way).
+  (`.testspace/shots/`) → repeat.
+- `sync` writes pages through SilverBullet itself, so the space reloads
+  scripts instantly. **2.12.1 has no lint-on-write and Lua parse errors are
+  silent** — a broken block loads nothing and nothing tells you; the only
+  signals are `sync`+`verify` (reboot error scan) and `sb logs`.
+- `wipe` matters: older renders of a library keep living in the client's
+  widget/style caches. When CSS or behavior seems ignored, `wipe` first.
+- The server starts with `SB_DISABLE_SERVICE_WORKER=1` — the browser's
+  two-way sync would replay stale space state (resurrecting deleted files,
+  flipping writes). Keep it.
+- Never write debug files into `.testspace/data/space/` — any `.md` there is
+  a live space page and its `space-style` blocks apply space-wide.
 
-## Space Lua quirks (2.12.1)
+## Space Lua / SB 2.12.1 quirks
 
 - `string.startsWith` / `endsWith` are **camelCase**.
-- Lua keywords (`repeat`) on page objects need bracket access: `p["repeat"]`.
-- `index.tags()` returns a query collection — iterate via
+- Page-object keys that collide with Lua keywords need bracket access:
+  `p["repeat"]`.
+- `index.tags()` (and friends) return query collections — iterate via
   `query[[from t = index.tags() …]]`, not `pairs`.
-- `editor.prompt`/`editor.confirm` are interactive: in headless tests stub
-  them (`pcall(function() editor.prompt = function() return "…" end end)`).
 - Body `#hashtags` are indexed as hashtags but **do not appear in
-  `page.tags`** — board queries only match **frontmatter** tags
-  (`Dev/KanbanDoctor` surfaces this).
-- `template.fromPage` returns `(fn, table)` where `frontmatter` is the string
-  block; wrap in `pcall` — a missing template page must degrade, not break
-  the click.
-- Frontmatter writes: quote YAML scalars when ambiguous (`updatePageFrontmatter`),
-  and merge template frontmatter line-wise with `^key:` patterns.
-- Page-object keys that are Lua keywords: `p["repeat"]`.
-- Long JS strings: never emit `]]` inside `[[…]]` blocks; duplicate
-  `--remote-debugging-port` flags: last wins (see chromium-spawn).
-- Instantiating events for synthetic tests: `doc:createEvent("…")` +
-  `initEvent(...,true,true)` → `dispatchEvent` (`Event.new` is not bridged).
+  `page.tags`** — queries only see **frontmatter** tags. Diagnose with a
+  query-only diagnostics page (see `Dev/KanbanDoctor` for the pattern).
+- The `sb` CLI in this version: `eval`/`script` (no `lua`), no `--rendered`,
+  no lint-on-write, `screenshot` has no `--page/--full-page` (navigate via
+  `sb script 'editor.navigate("…")'` then `sb screenshot [--selector]`),
+  `space add` is interactive-only (write the config JSON directly instead).
+- Interactive syscalls (`editor.prompt`, `editor.confirm`) block headless
+  tests — stub them: `pcall(function() editor.prompt = function() return "…" end end)`.
+- Event construction for synthetic tests: `doc:createEvent("…")` +
+  `initEvent(…, true, true)` + `dispatchEvent` (constructors like
+  `Event.new` are not bridged). Dispatched events must bubble to reach
+  document-level handlers.
+- Dynamic JS property access from Lua works: `js.window["key_" .. k]`.
+- Lua long strings `[[…]]` break on a stray `]]` in embedded JS; duplicate
+  CLI/launch flags resolve last-wins (see `chromium-spawn`).
 
-## Widget-engine conventions (this repo)
+## Widget authoring conventions
 
-- One shared, DOM-delegated engine (`kanbanInstallEngine`) plus view-specific
-  engines; Lua listeners stay **thin shims** dispatching to global handlers
-  (`kanbanHandleMove`, `kanbanHandleAdd`) so library updates reach live
-  sessions.
-- Per-instance state lives under `js.window["_kb<Prop>_<boardKey>"]`
-  (boardKey = page + options hash). Never reintroduce window-wide globals —
-  that was the chip-state leak bug.
-- Give each event-source button a class only its own handler matches
-  (`.kanban-add-card` vs `.kb-up-add-card`) or two listeners double-fire.
-- Block-level elements (title `<a>`) wrap inline badges — wrap title +
-  indicator in `.kanban-name-row` (flex) instead of relying on inline flow.
+- Render via `widget.new{ display = "block", html = … }`; styles ride in the
+  library's `space-style` block and apply space-wide.
+- One shared, DOM-delegated JS engine per interaction concern, installed
+  once per session behind a flag; expose its install as a function any
+  widget variant calls (a view that renders without the board must still
+  bring the engine up).
+- Lua event listeners stay **thin shims** that dispatch to global handler
+  functions (`kanbanHandle…`-style) — handlers re-defined on every library
+  evaluation, so updates reach live sessions without page reloads.
+- Per-instance state: `js.window["<prefix><Prop>_<instanceKey>"]` where the
+  instance key hashes the host page + serialized options. Never window-wide
+  globals for per-widget state — that is a cross-widget leak.
+- Every event-source button gets a class only its own handler matches —
+  shared classes across widget variants double-fire handlers.
+- Block-level children (title `<a>`) push inline siblings to a new line —
+  wrap title + inline indicators in a flex row div.
+- Guard optional APIs with `pcall` (template loading, version-specific
+  syscalls): degrade to a fallback instead of killing the interaction.
+- Frontmatter writes: quote YAML scalars when ambiguous; merge template
+  frontmatter line-wise using `^key:` patterns.
+- Configurable field keys via options (`{"SomeKey", "field"}`) instead of
+  hardcoding frontmatter names — keeps libraries interoperable with spaces
+  that use different conventions.
+- If a template's `suggestedName` places new pages somewhere, queries must
+  include that location — otherwise widget-added pages never appear.
 
-## Data model: task pages
+## Adding a new library
 
-- Page = task. Frontmatter: `status` (column), `snoozeDate` (the **day
-  field** everywhere — upcoming lanes, roll, reschedule; the status board
-  hides future-snoozed pages), `urgency` (sort), `repeat` (Todoist-style:
-  `daily|Nd|Nw|weekly|monthly|mo,we,fr`, next occurrence strictly after
-  today, month-end clamp), `due` = plain display field, `tags` frontmatter
-  (NOT body hashtags) for filtering, `creationDate` for sort tie-break.
-- Shipped template writes `snoozeDate: ${date.today()}` → tasks enter the
-  Today lane; queries scoped to a folder must include the template's
-  `suggestedName` (`tasks/`) or ghost-added tasks stay invisible
-  (documented in Known Limitations + `{"Tags", …}` doubles as required
-  filter on both widgets).
-- Per-view state (chips etc.) is keyed under `data-board-key` on the root;
-  `Done` option marks completion columns; drop into Done rolls recurring.
+1. Page under `<Folder>/<Name>.md` with matching frontmatter `name:`.
+2. `files:` only for real siblings (templates/assets).
+3. Register in `REPO.md`.
+4. Demo page + fixture pages under `testenv/pages/` (one demo per library;
+   fixtures drive the Expected section).
+5. Register the library in `testenv/verify.py` TARGETS (smoke expression,
+   widget evals, demo page, CSS selector for the element screenshot).
+6. `sync` → `wipe` → `verify` → review PNGs.
+
+## Troubleshooting quickies
+
+- Empty render → check `sb logs -n 30` for Lua errors, then `sync`+`verify`
+  (silent parse errors).
+- Stale look → `wipe`.
+- "Query finds nothing" → diagnostics page (index tag list, pages carrying
+  the tag, recent pages as queries see them), then: frontmatter-vs-body
+  tags, items-vs-pages, spelling, stale index (reboot).
+- Port/bind denied → sandbox profile grants (listen ports, ephemeral range
+  for Chrome CDP), not a library problem.
 
 ## Publishing
 
-Push to `rammelmueller/silverbullet-libraries`, ensure `REPO.md` lists the
-library with the full blob URI, then in a space run `Library: Install` /
-update from that URI. `files:` siblings ride along; share via the
-`Share: Page` GitHub flow when publishing from inside a space.
+Push the repo, ensure `REPO.md` lists the library with the full blob URI,
+then install/update from that URI in a space (`Library: Install`). `files:`
+siblings ride along. Publishing from inside a space uses the `Share: Page`
+GitHub flow.
 
 ## Known aging issues
 
-- Fixture dates are seeded around 2026-11-22 — bump `snoozeDate`/`due` in
-  `testenv/pages/Dev-Fixtures-*` as days pass.
-- Binaries are 2.12.1; after upgrading SB (edge or later releases), re-run
-  `verify` — the CLI may regain `lua`/`--rendered`/lint-on-write and the
-  quirks table should shrink.
+- Fixture dates are seeded around 2026-11-22 — bump dates in
+  `testenv/pages/` fixtures as days pass.
+- Binaries are pinned 2.12.1; after an SB upgrade re-run `verify` — newer
+  versions may regain lint-on-write/`--rendered` and shrink the quirks list.
