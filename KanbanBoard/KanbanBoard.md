@@ -1166,6 +1166,301 @@ if not js.window.kanbanListenersAdded then
     js.window.kanbanListenersAdded = true
 end
 
+-- ------------- Shared drag & drop engine (installed once per session) ----
+-- Both the board and the upcoming view call this: whichever widget renders
+-- first brings the DOM-delegated engine up.
+function kanbanInstallEngine()
+    if js.window.kanbanEngineInstalled then return end
+    local jsCode = [[
+    (function() {
+        // Drag & drop engine: installed once per session, operating via event
+        // delegation on document. It resolves which board an event belongs to
+        // at event time via closest('[data-kanban-root]'), so it keeps working
+        // when SilverBullet re-renders or replaces this widget's DOM without
+        // re-invoking the Lua function.
+        if (window.kanbanEngineInstalled) return;
+        window.kanbanEngineInstalled = true;
+
+        const getRoot = (el) => (el && el.closest) ? el.closest('[data-kanban-root]') : null;
+
+        // Per-board interaction state: flat window entries keyed by the
+        // board's data-board-key (the Lua side reads the same keys).
+        const bkey = (root) => (root && root.dataset.boardKey) || "";
+        const bsGet = (root, prop) => window["_kb" + prop + "_" + bkey(root)];
+        const bsSet = (root, prop, val) => { window["_kb" + prop + "_" + bkey(root)] = val; };
+
+        let draggedCard = null;
+        let sourceColumn = null;
+        let isDragging = false;
+        let dragTimer = null;
+        let touchStartX, touchStartY;
+
+        // Column counts reflect what is visible: snoozed cards are hidden
+        // (via CSS) unless the board carries the show-snoozed class, and
+        // cards with a toggled-off tag chip carry kanban-tag-hidden
+        const recount = (column) => {
+            const countEl = column.querySelector('.kanban-col-count');
+            if (!countEl) return;
+            const board = column.closest('.kanban-board');
+            const showSnoozed = board && board.classList.contains('show-snoozed');
+            let selector = '.kanban-card:not(.kanban-tag-hidden)';
+            if (!showSnoozed) {
+                selector += ':not([data-snoozed="true"])';
+            }
+            countEl.textContent = column.querySelectorAll(selector).length;
+        };
+
+        const dispatchMove = (root, card, column) => {
+            const statusKey = root.dataset.statusKey;
+            const newStatus = column.dataset.status;
+            const page = card.dataset.page;
+
+            // Dropped in the same column: nothing to persist
+            if (sourceColumn === column) return;
+
+            if (sourceColumn) recount(sourceColumn);
+            recount(column);
+
+            // Swim-lane boards: the day lane the card landed in (empty on
+            // plain boards, which have no lanes)
+            const lane = column.closest('[data-day]');
+            const day = lane ? (lane.dataset.day || "") : "";
+
+            if (page && newStatus) {
+                window.dispatchEvent(new CustomEvent("sb-kanban-dnd-update", {
+                    detail: {
+                        action: "move", page: page, statusKey: statusKey,
+                        newStatus: newStatus, boardKey: bkey(root),
+                        firstStatus: root.dataset.firstStatus || "",
+                        doneStatuses: root.dataset.doneStatuses || "",
+                        dayKey: root.dataset.dayKey || "",
+                        day: day
+                    }
+                }));
+            }
+        };
+
+        document.addEventListener("dragstart", (e) => {
+            if (!e.target.classList || !e.target.classList.contains('kanban-card')) return;
+            draggedCard = e.target;
+            sourceColumn = e.target.closest('.kanban-column');
+            setTimeout(() => { e.target.style.opacity = '0.5'; }, 0);
+        });
+
+        document.addEventListener("dragend", () => {
+            if (draggedCard) {
+                draggedCard.style.opacity = '';
+                draggedCard = null;
+                sourceColumn = null;
+            }
+        });
+
+        document.addEventListener("dragover", (e) => {
+            if (getRoot(e.target)) e.preventDefault();
+        });
+
+        document.addEventListener("drop", (e) => {
+            const root = getRoot(e.target);
+            if (!root || !draggedCard) return;
+            e.preventDefault();
+            const column = e.target.closest('.kanban-column');
+            if (!column || column.dataset.nodrop === 'true') return;
+            const dropLane = column.closest('[data-day]');
+            if (dropLane && dropLane.dataset.nodrop === 'true') return;
+            column.querySelector('.kanban-cards').appendChild(draggedCard);
+            dispatchMove(root, draggedCard, column);
+        });
+
+        document.addEventListener("touchstart", (e) => {
+            const card = e.target.closest ? e.target.closest('.kanban-card') : null;
+            if (card && e.touches.length === 1) {
+                const touch = e.touches[0];
+                touchStartX = touch.clientX;
+                touchStartY = touch.clientY;
+                dragTimer = setTimeout(() => {
+                    isDragging = true;
+                    draggedCard = card;
+                    sourceColumn = card.closest('.kanban-column');
+                    draggedCard.style.opacity = '0.5';
+                }, 500);
+            }
+        }, { passive: true });
+
+        document.addEventListener("touchmove", (e) => {
+            if (dragTimer) {
+                const touch = e.touches[0];
+                const deltaX = Math.abs(touch.clientX - touchStartX);
+                const deltaY = Math.abs(touch.clientY - touchStartY);
+                if (deltaX > 10 || deltaY > 10) {
+                    clearTimeout(dragTimer);
+                    dragTimer = null;
+                }
+            }
+            if (!isDragging || !draggedCard) return;
+            e.preventDefault();
+            const touch = e.touches[0];
+            const elementOver = document.elementFromPoint(touch.clientX, touch.clientY);
+            const columnOver = elementOver ? elementOver.closest('.kanban-column') : null;
+            if (columnOver && columnOver.dataset.nodrop !== 'true') {
+                const laneOver = columnOver.closest('[data-day]');
+                if (!laneOver || laneOver.dataset.nodrop !== 'true') {
+                    const cardsContainer = columnOver.querySelector('.kanban-cards');
+                    cardsContainer.appendChild(draggedCard);
+                }
+            }
+        }, { passive: false });
+
+        document.addEventListener("touchend", () => {
+            if (dragTimer) {
+                clearTimeout(dragTimer);
+                dragTimer = null;
+            }
+            if (!isDragging || !draggedCard) return;
+            isDragging = false;
+            draggedCard.style.opacity = '';
+            const root = getRoot(draggedCard);
+            const column = draggedCard.closest('.kanban-column');
+            if (root && column) dispatchMove(root, draggedCard, column);
+            draggedCard = null;
+            sourceColumn = null;
+        });
+
+        // Snooze toggle: reveal/hide snoozed cards (hidden via CSS) and
+        // persist the state so it survives widget re-renders. The state is
+        // read by the Lua side on the next render.
+        document.addEventListener("click", (e) => {
+            const toggleBtn = e.target.closest ? e.target.closest('.kanban-snooze-toggle-btn') : null;
+            if (!toggleBtn) return;
+            e.preventDefault();
+            const root = getRoot(toggleBtn);
+            if (!root) return;
+            const board = root.querySelector('.kanban-board');
+            if (!board) return;
+            board.classList.toggle('show-snoozed');
+            const showSnoozed = board.classList.contains('show-snoozed');
+            bsSet(root, "Show", showSnoozed ? "1" : "0");
+            toggleBtn.classList.toggle('active', showSnoozed);
+            toggleBtn.title = showSnoozed ? "Hide snoozed tasks" : "Show snoozed tasks";
+            root.querySelectorAll('.kanban-column').forEach(recount);
+        });
+
+        // Tag chip toggle: hide/show all pages carrying the chip's tag.
+        // The set of toggled-off tags persists as a comma-separated string in
+        // the browser window; the Lua side reads it on the next render.
+        document.addEventListener("click", (e) => {
+            const chip = e.target.closest ? e.target.closest('.kanban-tag-chip') : null;
+            if (!chip) return;
+            e.preventDefault();
+            const root = getRoot(chip);
+            if (!root) return;
+            const tag = chip.dataset.tag;
+            if (!tag) return;
+
+            const off = new Set(
+                (bsGet(root, "Off") || "").split(",").filter((t) => t.length > 0),
+            );
+            const nowActive = chip.classList.toggle("active");
+            if (nowActive) {
+                off.delete(tag);
+                chip.title = "Hide pages tagged #" + tag;
+            } else {
+                off.add(tag);
+                chip.title = "Show pages tagged #" + tag;
+            }
+            bsSet(root, "Off", Array.from(off).join(","));
+
+            root.querySelectorAll(".kanban-card").forEach((card) => {
+                const tags = (card.dataset.tags || "").split(",").filter((t) => t.length > 0);
+                card.classList.toggle("kanban-tag-hidden", tags.some((t) => off.has(t)));
+            });
+            root.querySelectorAll(".kanban-column").forEach(recount);
+        });
+
+        // Per-card snooze button: opens the browser's native date picker
+        // (pre-filled with the card's current snoozeDate) and dispatches an
+        // event that the Lua side persists to the page's frontmatter.
+        // Clearing the picker writes "none" (not snoozed).
+        document.addEventListener("click", (e) => {
+            const snoozeBtn = e.target.closest ? e.target.closest('.kanban-snooze-btn') : null;
+            if (!snoozeBtn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const card = snoozeBtn.closest('.kanban-card');
+            if (!card) return;
+            const page = card.dataset.page;
+            if (!page) return;
+
+            // Remove any leftover picker input from a previous interaction
+            document.querySelectorAll('.kanban-snooze-picker').forEach((el) => el.remove());
+
+            const input = document.createElement('input');
+            input.type = 'date';
+            input.className = 'kanban-snooze-picker';
+            input.value = card.dataset.snoozeDate || '';
+            input.style.position = 'fixed';
+            input.style.left = (e.clientX || 0) + 'px';
+            input.style.top = (e.clientY || 0) + 'px';
+            input.style.width = '1px';
+            input.style.height = '1px';
+            input.style.opacity = '0';
+            input.style.padding = '0';
+            input.style.border = 'none';
+            input.style.zIndex = '9999';
+            document.body.appendChild(input);
+
+            input.addEventListener('change', () => {
+                const value = input.value || 'none';
+                input.remove();
+                window.dispatchEvent(new CustomEvent("sb-kanban-snooze-update", {
+                    detail: { action: "snooze", page: page, value: value }
+                }));
+            });
+            // Dismissed without picking anything: just clean up
+            input.addEventListener('cancel', () => input.remove());
+            input.addEventListener('blur', () => setTimeout(() => input.remove(), 100));
+
+            try {
+                input.showPicker();
+            } catch (err) {
+                // showPicker() unsupported or blocked: fall back to showing
+                // the input itself so it can be interacted with directly
+                input.style.opacity = '1';
+                input.style.width = 'auto';
+                input.style.height = 'auto';
+                input.style.padding = '4px 6px';
+                input.focus();
+            }
+         });
+
+        // Add-task ghost cards: dispatch to the Lua event listener, which
+        // prompts for a task name and creates the page
+        document.addEventListener("click", (e) => {
+            const addCard = e.target.closest ? e.target.closest('.kanban-add-card') : null;
+            if (!addCard) return;
+            e.preventDefault();
+            const root = getRoot(addCard);
+            if (!root) return;
+            const tags = (addCard.dataset.addTags || "").split(",").filter((t) => t.length > 0);
+            window.dispatchEvent(new CustomEvent("sb-kanban-add-task", {
+                detail: {
+                    action: "add",
+                    statusKey: root.dataset.statusKey,
+                    status: addCard.dataset.status,
+                    tags: tags,
+                    boardKey: bkey(root)
+                }
+            }));
+        });
+    })();
+    ]]
+
+    if not js.window.kanbanEngineInstalled then
+        local scriptEl = js.window.document.createElement("script")
+        scriptEl.innerHTML = jsCode
+        js.window.document.body.appendChild(scriptEl)
+    end
+end
+
 -- ------------- Main Kanban Board Function -------------
 function KanbanBoard(pageQuery, options)
     -- Normalizes a tag: strips a leading '#'
@@ -1652,294 +1947,7 @@ function KanbanBoard(pageQuery, options)
     html = html .. '</div>' -- close kanban-board
     html = html .. '</div>' -- close root wrapper
 
-    local jsCode = [[
-    (function() {
-        // Drag & drop engine: installed once per session, operating via event
-        // delegation on document. It resolves which board an event belongs to
-        // at event time via closest('[data-kanban-root]'), so it keeps working
-        // when SilverBullet re-renders or replaces this widget's DOM without
-        // re-invoking the Lua function.
-        if (window.kanbanEngineInstalled) return;
-        window.kanbanEngineInstalled = true;
-
-        const getRoot = (el) => (el && el.closest) ? el.closest('[data-kanban-root]') : null;
-
-        // Per-board interaction state: flat window entries keyed by the
-        // board's data-board-key (the Lua side reads the same keys).
-        const bkey = (root) => (root && root.dataset.boardKey) || "";
-        const bsGet = (root, prop) => window["_kb" + prop + "_" + bkey(root)];
-        const bsSet = (root, prop, val) => { window["_kb" + prop + "_" + bkey(root)] = val; };
-
-        let draggedCard = null;
-        let sourceColumn = null;
-        let isDragging = false;
-        let dragTimer = null;
-        let touchStartX, touchStartY;
-
-        // Column counts reflect what is visible: snoozed cards are hidden
-        // (via CSS) unless the board carries the show-snoozed class, and
-        // cards with a toggled-off tag chip carry kanban-tag-hidden
-        const recount = (column) => {
-            const countEl = column.querySelector('.kanban-col-count');
-            if (!countEl) return;
-            const board = column.closest('.kanban-board');
-            const showSnoozed = board && board.classList.contains('show-snoozed');
-            let selector = '.kanban-card:not(.kanban-tag-hidden)';
-            if (!showSnoozed) {
-                selector += ':not([data-snoozed="true"])';
-            }
-            countEl.textContent = column.querySelectorAll(selector).length;
-        };
-
-        const dispatchMove = (root, card, column) => {
-            const statusKey = root.dataset.statusKey;
-            const newStatus = column.dataset.status;
-            const page = card.dataset.page;
-
-            // Dropped in the same column: nothing to persist
-            if (sourceColumn === column) return;
-
-            if (sourceColumn) recount(sourceColumn);
-            recount(column);
-
-            // Swim-lane boards: the day lane the card landed in (empty on
-            // plain boards, which have no lanes)
-            const lane = column.closest('[data-day]');
-            const day = lane ? (lane.dataset.day || "") : "";
-
-            if (page && newStatus) {
-                window.dispatchEvent(new CustomEvent("sb-kanban-dnd-update", {
-                    detail: {
-                        action: "move", page: page, statusKey: statusKey,
-                        newStatus: newStatus, boardKey: bkey(root),
-                        firstStatus: root.dataset.firstStatus || "",
-                        doneStatuses: root.dataset.doneStatuses || "",
-                        dayKey: root.dataset.dayKey || "",
-                        day: day
-                    }
-                }));
-            }
-        };
-
-        document.addEventListener("dragstart", (e) => {
-            if (!e.target.classList || !e.target.classList.contains('kanban-card')) return;
-            draggedCard = e.target;
-            sourceColumn = e.target.closest('.kanban-column');
-            setTimeout(() => { e.target.style.opacity = '0.5'; }, 0);
-        });
-
-        document.addEventListener("dragend", () => {
-            if (draggedCard) {
-                draggedCard.style.opacity = '';
-                draggedCard = null;
-                sourceColumn = null;
-            }
-        });
-
-        document.addEventListener("dragover", (e) => {
-            if (getRoot(e.target)) e.preventDefault();
-        });
-
-        document.addEventListener("drop", (e) => {
-            const root = getRoot(e.target);
-            if (!root || !draggedCard) return;
-            e.preventDefault();
-            const column = e.target.closest('.kanban-column');
-            if (!column || column.dataset.nodrop === 'true') return;
-            const dropLane = column.closest('[data-day]');
-            if (dropLane && dropLane.dataset.nodrop === 'true') return;
-            column.querySelector('.kanban-cards').appendChild(draggedCard);
-            dispatchMove(root, draggedCard, column);
-        });
-
-        document.addEventListener("touchstart", (e) => {
-            const card = e.target.closest ? e.target.closest('.kanban-card') : null;
-            if (card && e.touches.length === 1) {
-                const touch = e.touches[0];
-                touchStartX = touch.clientX;
-                touchStartY = touch.clientY;
-                dragTimer = setTimeout(() => {
-                    isDragging = true;
-                    draggedCard = card;
-                    sourceColumn = card.closest('.kanban-column');
-                    draggedCard.style.opacity = '0.5';
-                }, 500);
-            }
-        }, { passive: true });
-
-        document.addEventListener("touchmove", (e) => {
-            if (dragTimer) {
-                const touch = e.touches[0];
-                const deltaX = Math.abs(touch.clientX - touchStartX);
-                const deltaY = Math.abs(touch.clientY - touchStartY);
-                if (deltaX > 10 || deltaY > 10) {
-                    clearTimeout(dragTimer);
-                    dragTimer = null;
-                }
-            }
-            if (!isDragging || !draggedCard) return;
-            e.preventDefault();
-            const touch = e.touches[0];
-            const elementOver = document.elementFromPoint(touch.clientX, touch.clientY);
-            const columnOver = elementOver ? elementOver.closest('.kanban-column') : null;
-            if (columnOver && columnOver.dataset.nodrop !== 'true') {
-                const laneOver = columnOver.closest('[data-day]');
-                if (!laneOver || laneOver.dataset.nodrop !== 'true') {
-                    const cardsContainer = columnOver.querySelector('.kanban-cards');
-                    cardsContainer.appendChild(draggedCard);
-                }
-            }
-        }, { passive: false });
-
-        document.addEventListener("touchend", () => {
-            if (dragTimer) {
-                clearTimeout(dragTimer);
-                dragTimer = null;
-            }
-            if (!isDragging || !draggedCard) return;
-            isDragging = false;
-            draggedCard.style.opacity = '';
-            const root = getRoot(draggedCard);
-            const column = draggedCard.closest('.kanban-column');
-            if (root && column) dispatchMove(root, draggedCard, column);
-            draggedCard = null;
-            sourceColumn = null;
-        });
-
-        // Snooze toggle: reveal/hide snoozed cards (hidden via CSS) and
-        // persist the state so it survives widget re-renders. The state is
-        // read by the Lua side on the next render.
-        document.addEventListener("click", (e) => {
-            const toggleBtn = e.target.closest ? e.target.closest('.kanban-snooze-toggle-btn') : null;
-            if (!toggleBtn) return;
-            e.preventDefault();
-            const root = getRoot(toggleBtn);
-            if (!root) return;
-            const board = root.querySelector('.kanban-board');
-            if (!board) return;
-            board.classList.toggle('show-snoozed');
-            const showSnoozed = board.classList.contains('show-snoozed');
-            bsSet(root, "Show", showSnoozed ? "1" : "0");
-            toggleBtn.classList.toggle('active', showSnoozed);
-            toggleBtn.title = showSnoozed ? "Hide snoozed tasks" : "Show snoozed tasks";
-            root.querySelectorAll('.kanban-column').forEach(recount);
-        });
-
-        // Tag chip toggle: hide/show all pages carrying the chip's tag.
-        // The set of toggled-off tags persists as a comma-separated string in
-        // the browser window; the Lua side reads it on the next render.
-        document.addEventListener("click", (e) => {
-            const chip = e.target.closest ? e.target.closest('.kanban-tag-chip') : null;
-            if (!chip) return;
-            e.preventDefault();
-            const root = getRoot(chip);
-            if (!root) return;
-            const tag = chip.dataset.tag;
-            if (!tag) return;
-
-            const off = new Set(
-                (bsGet(root, "Off") || "").split(",").filter((t) => t.length > 0),
-            );
-            const nowActive = chip.classList.toggle("active");
-            if (nowActive) {
-                off.delete(tag);
-                chip.title = "Hide pages tagged #" + tag;
-            } else {
-                off.add(tag);
-                chip.title = "Show pages tagged #" + tag;
-            }
-            bsSet(root, "Off", Array.from(off).join(","));
-
-            root.querySelectorAll(".kanban-card").forEach((card) => {
-                const tags = (card.dataset.tags || "").split(",").filter((t) => t.length > 0);
-                card.classList.toggle("kanban-tag-hidden", tags.some((t) => off.has(t)));
-            });
-            root.querySelectorAll(".kanban-column").forEach(recount);
-        });
-
-        // Per-card snooze button: opens the browser's native date picker
-        // (pre-filled with the card's current snoozeDate) and dispatches an
-        // event that the Lua side persists to the page's frontmatter.
-        // Clearing the picker writes "none" (not snoozed).
-        document.addEventListener("click", (e) => {
-            const snoozeBtn = e.target.closest ? e.target.closest('.kanban-snooze-btn') : null;
-            if (!snoozeBtn) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const card = snoozeBtn.closest('.kanban-card');
-            if (!card) return;
-            const page = card.dataset.page;
-            if (!page) return;
-
-            // Remove any leftover picker input from a previous interaction
-            document.querySelectorAll('.kanban-snooze-picker').forEach((el) => el.remove());
-
-            const input = document.createElement('input');
-            input.type = 'date';
-            input.className = 'kanban-snooze-picker';
-            input.value = card.dataset.snoozeDate || '';
-            input.style.position = 'fixed';
-            input.style.left = (e.clientX || 0) + 'px';
-            input.style.top = (e.clientY || 0) + 'px';
-            input.style.width = '1px';
-            input.style.height = '1px';
-            input.style.opacity = '0';
-            input.style.padding = '0';
-            input.style.border = 'none';
-            input.style.zIndex = '9999';
-            document.body.appendChild(input);
-
-            input.addEventListener('change', () => {
-                const value = input.value || 'none';
-                input.remove();
-                window.dispatchEvent(new CustomEvent("sb-kanban-snooze-update", {
-                    detail: { action: "snooze", page: page, value: value }
-                }));
-            });
-            // Dismissed without picking anything: just clean up
-            input.addEventListener('cancel', () => input.remove());
-            input.addEventListener('blur', () => setTimeout(() => input.remove(), 100));
-
-            try {
-                input.showPicker();
-            } catch (err) {
-                // showPicker() unsupported or blocked: fall back to showing
-                // the input itself so it can be interacted with directly
-                input.style.opacity = '1';
-                input.style.width = 'auto';
-                input.style.height = 'auto';
-                input.style.padding = '4px 6px';
-                input.focus();
-            }
-         });
-
-        // Add-task ghost cards: dispatch to the Lua event listener, which
-        // prompts for a task name and creates the page
-        document.addEventListener("click", (e) => {
-            const addCard = e.target.closest ? e.target.closest('.kanban-add-card') : null;
-            if (!addCard) return;
-            e.preventDefault();
-            const root = getRoot(addCard);
-            if (!root) return;
-            const tags = (addCard.dataset.addTags || "").split(",").filter((t) => t.length > 0);
-            window.dispatchEvent(new CustomEvent("sb-kanban-add-task", {
-                detail: {
-                    action: "add",
-                    statusKey: root.dataset.statusKey,
-                    status: addCard.dataset.status,
-                    tags: tags,
-                    boardKey: bkey(root)
-                }
-            }));
-        });
-    })();
-    ]]
-
-    if not js.window.kanbanEngineInstalled then
-        local scriptEl = js.window.document.createElement("script")
-        scriptEl.innerHTML = jsCode
-        js.window.document.body.appendChild(scriptEl)
-    end
+    kanbanInstallEngine()
 
     return widget.new {
         display = "block",
@@ -2259,14 +2267,18 @@ function KanbanUpcoming(pageQuery, options)
             }));
         });
     })();
+
     ]]
+
+    -- The upcoming view needs the shared drag & drop engine even when no
+    -- board widget is on the page
+    kanbanInstallEngine()
 
     if not js.window.kanbanUpcomingEngineInstalled then
         local scriptEl = js.window.document.createElement("script")
         scriptEl.innerHTML = upJs
         js.window.document.body.appendChild(scriptEl)
     end
-
     return widget.new {
         display = "block",
         html = html
