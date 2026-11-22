@@ -1,0 +1,7 @@
+.opencode/
+**/.idea/
+*.iml
+.DS_Store
+.testspace/
+_tmp/
+__pycache__/
