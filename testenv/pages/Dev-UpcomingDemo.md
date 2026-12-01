@@ -1,6 +1,6 @@
 # Upcoming Demo
 
-The board's status columns repeated per day as a compact grid: column panels run continuously through all lanes under one shared plain header row, the **Today** lane holds overdue cards in red tint + today's cards (`⇢ today` normalizes dates), and dashed lines separate the lanes. Empty days render too, with their ghost `+` card. Cards use the same look and drag & drop engine as the kanban board: **drag within a lane to change status, drag across lanes to change the due date**, drag into ✅ Done to complete it (recurring pages roll instead), 💤 snoozes, and the ghost `+` card in each lane's first column adds a task due that day.
+The board's status columns repeated per day as a compact grid: column panels run continuously through all lanes under one shared plain header row, the **Today** lane holds overdue cards in red tint + today's cards (`⇢ today` normalizes dates), and dashed lines separate the lanes. Empty days render too, with their ghost `+` card. Cards use the same look and drag & drop engine as the kanban board: **drag within a lane to change status, drag across lanes to change the due date**, drag into ✅ Done or click the green ✓ to complete it (recurring pages roll instead), 💤 snoozes, and the ghost `+` card in each lane's first column adds a task due that day.
 
 ${KanbanUpcoming(
   query[[from item = index.tag "page" where table.includes(item.tags, "task") and (string.startsWith(item.ref, "Dev/Fixtures/") or string.startsWith(item.ref, "tasks/"))]],

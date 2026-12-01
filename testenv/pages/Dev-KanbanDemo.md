@@ -26,5 +26,6 @@ ${KanbanBoard(
 - **To Do**: `TaskOpen` + `TaskColdOpen` + `TaskToday` + `TaskRepeat` sorted by urgency desc, ties oldest-first
 - **Waiting**: `TaskWaiting` (u8) and `TaskOverdue` (u8) — visibly more solid than u5 cards
 - **Done**: empty with + prompt; dropping `TaskRepeat` (weekly) here rolls it forward: status → open, due → next occurrence strictly after today, brief glow on the destination card; a non-recurring card just moves there
+- The green ✓ on any card completes it without the Done column (same roll/landing behavior); the 🗑 button rests slightly red
 - Ghost `+` tasks land under `tasks/` (the template's `suggestedName`) and appear in this board after the widget refresh
 - Chip/snooze state is per-board now: toggle a chip here and note other boards stay unaffected

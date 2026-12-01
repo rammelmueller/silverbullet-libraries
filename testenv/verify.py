@@ -35,7 +35,10 @@ TARGETS = {
         "smoke": "type(KanbanBoard)",
         "evals": [
             "KanbanBoard(query[[from index.tag 'page' limit 1]],"
-            "{ {'Column','status'}, {'Columns', {{'open','To Do','purple'}}} })"
+            "{ {'Column','status'}, {'Columns', {{'open','To Do','purple'}}} })",
+            "KanbanBoard(query[[from index.tag 'page' limit 1]],"
+            "{ {'Column','status'}, {'Columns', {{'open','To Do','purple'}}},"
+            " {'Done', {'done'}} })"
         ],
         "selector": ".kanban-board",
     },

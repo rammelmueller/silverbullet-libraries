@@ -46,13 +46,14 @@ You can define the columns and their corresponding status values in the widget's
 - **Customisable columns** — define your own workflow stages with labels, emoji, and optional accent colours per column
 - **Urgency shading** — within accent-colored columns, card opacity follows the `urgency` frontmatter: urgency 5 keeps the familiar look, higher urgency fades toward a fully solid card (tops out at 20); missing or low urgency keeps the anchor tone
 - **Two-key sorting** — cards sort by `SortDefault` (numeric highest first, strings alphabetically) with ties broken by `SortSecondary` (default `creationDate`, oldest first); pages missing a value sort last
-- **Recurring tasks** — a `repeat` frontmatter field (e.g. `weekly`, `2d`, `mo,we,fr`) makes the card roll forward when dropped into a `Done` status: its `due` jumps to the next occurrence strictly after today and the card returns to the first column
+- **Recurring tasks** — a `repeat` frontmatter field (e.g. `weekly`, `2d`, `mo,we,fr`) makes the card roll forward when completed — dropped into a `Done` status or via its ✓ button: its `due` jumps to the next occurrence strictly after today and the card returns to the first column
 - **Highlight new cards** — freshly added or freshly rescheduled cards glow for a few seconds to be easy to spot in long columns
 - **Custom card fields** — choose which frontmatter attributes are shown on each card (`Fields`)
 - **Short card names** — cards display only the file name (the part after the last `/` of the page name, e.g. `task/buy-milk` shows as `buy-milk`); links still open the full page
 - **Snooze support** — pages whose `snoozeDate` frontmatter date lies in the future are hidden from the board; the ⏰ button toggles them into view
 - **Per-card snooze** — every card carries a 💤 button that opens the system date picker; the picked date is written to the page's `snoozeDate` field (clearing the picker writes `none`)
 - **Per-card delete** — every card carries a 🗑 button next to the 💤 snooze button; a confirm dialog guards the page deletion
+- **Per-card complete** — on boards with a `Done` configuration, every card carries a green ✓ next to the 🗑 button: click it to mark the task done where it stands (recurring tasks roll to their next occurrence, regular ones get the Done status written) — no Done column needs to be on display
 - **Recurring indicator** — cards with a valid `repeat` frontmatter field show a small ↻ right after the task name (tooltip shows the pattern)
 - **Sorted columns** — cards are sorted within columns by a configurable frontmatter attribute (see Sorting)
 - **HideKeys** — display an attribute value without showing its label (handy for IDs or long text)
@@ -80,7 +81,7 @@ You can define the columns and their corresponding status values in the widget's
     *   **`Tags`**: (Optional) A list of tags. A page must carry **all** of them in its frontmatter to appear on this board.
     *   **`SortDefault`**: (Optional) The frontmatter attribute used to sort cards within columns. Defaults to `"urgency"`. Numeric values sort highest-first, everything else alphabetically; pages without the attribute sort last.
     *   **`SortSecondary`**: (Optional) The frontmatter attribute that breaks ties of the primary sort, oldest first (ISO dates compare chronologically as strings). Defaults to `"creationDate"`; pass `nil` to disable.
-    *   **`Done`**: (Optional) A list of column statuses that count as task completion, e.g. `{"done", "archived"}`. Only boards with this option take part in recurring-task rolling (see below).
+    *   **`Done`**: (Optional) A list of column statuses that count as task completion, e.g. `{"done", "archived"}`. Only boards with this option take part in recurring-task rolling (see below) and show the per-card ✓ complete button.
     *   **`Fields`**: (Optional) A list of frontmatter attributes to display on the card. E.g. `{"due", "priority"}`.
     *   **`HideKeys`**: (Optional) Hide certain attribute keys/labels from the card. This can be useful if you have a longer text or a title as attribute and want to display the whole thing.
 
@@ -119,7 +120,7 @@ repeat: weekly
 
 Recognised values (case-insensitive, spaces ignored): `daily`, `weekly`, `monthly`, intervals like `3d` / `2w`, or weekday lists such as `mo,we,fr` — Todoist semantics: completing a recurring task schedules the **next occurrence strictly after today** (completion day), so finishing a weekly task late is due next week, not several skipped repeats later. Tasks without a `due` field get one written automatically (tomorrow / the pattern-derived date). After the 29th–31st of a month, `monthly` clamps to the last day of shorter months.
 
-Recurring logic only activates on boards configured with a `Done` status list: **drag the card into a done-designated column** (or tick it in the [[#Upcoming view]]) and the page rolls instead of settling — `due` bumps, `status` resets to the board's first column, and the card glows briefly in its new home. The completed state acts as history through SilverBullet's page revisions.
+Recurring logic only activates on boards configured with a `Done` status list: **drag the card into a done-designated column or click its green ✓ button** (on the board and in the [[#Upcoming view]] alike) and the page rolls instead of settling — `due` bumps, `status` resets to the board's first column, and the card glows briefly in its new home. The completed state acts as history through SilverBullet's page revisions.
 
 ### Upcoming view
 
@@ -144,7 +145,7 @@ ${KanbanUpcoming(
 
 * **`Days`**: (Optional) Horizon in day lanes, today included. Defaults to `7`.
 * **`Columns`**: (Required) Same syntax as the board's `Columns` — the status columns each lane repeats. Column accent colors apply per lane as on the board.
-* **`Done`**: (Optional) Statuses that count as completion: dragging a card into one of these columns completes it — dragging and dropping into the done column rolls recurring pages forward instead, regular ones simply land there.
+* **`Done`**: (Optional) Statuses that count as completion: dragging a card into one of these columns completes it — dragging and dropping into the done column rolls recurring pages forward instead, regular ones simply land there. The per-card ✓ button triggers the same flow without the Done column on display.
 * **`Tags`**: (Optional) Same as on the board: a page must carry **all** of these frontmatter tags to show up in the lanes, and new tasks created through the ghost `+` card get them merged (with their day and column). The view also renders the board's toggleable tag chips — chip state is kept per view.
 * **`StatusKey`**: (Optional) The frontmatter attribute column drags write to. Defaults to `"status"`; the lane key (the attribute day-drags rewrite) defaults to `"due"`.
 
@@ -434,7 +435,7 @@ html[data-theme='light'] .kanban-board .kanban-card[data-snoozed="true"] {
   opacity: 1;
 }
 
-/* Per-card delete button, next to the snooze button */
+/* Per-card delete button, next to the snooze button; rests slightly red */
 .kanban-del-btn {
   position: absolute;
   bottom: 0;
@@ -445,12 +446,47 @@ html[data-theme='light'] .kanban-board .kanban-card[data-snoozed="true"] {
   padding: 5px 4px;
   z-index: 1;
   line-height: normal;
+  color: oklch(0.72 0.13 25);
   transition: opacity 0.2s, color 0.2s;
 }
 
 .kanban-del-btn:hover {
   opacity: 1;
   color: oklch(0.62 0.19 25);
+}
+
+html[data-theme='light'] .kanban-del-btn {
+  color: oklch(0.55 0.14 25);
+}
+
+/* Per-card done button, left of the delete button: completes the task
+   without a Done column on display (recurring pages roll forward) */
+.kanban-done-btn {
+  position: absolute;
+  bottom: 0;
+  right: 46px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  opacity: 0.55;
+  padding: 4px 5px;
+  z-index: 1;
+  line-height: normal;
+  color: oklch(0.75 0.17 145);
+  transition: opacity 0.2s, color 0.2s;
+}
+
+.kanban-done-btn:hover {
+  opacity: 1;
+  color: oklch(0.82 0.19 145);
+}
+
+html[data-theme='light'] .kanban-done-btn {
+  color: oklch(0.55 0.16 145);
+}
+
+html[data-theme='light'] .kanban-done-btn:hover {
+  color: oklch(0.48 0.17 145);
 }
 
 /* Title row: keeps the block-level title link and the inline repeat
@@ -1226,7 +1262,11 @@ function kanbanHandleMove(d)
                 local nextDay = kanbanNextDue(rep, kanbanTodayISO())
                 updatePageFrontmatter(d.page, d.statusKey, tostring(d.firstStatus or ""))
                 if nextDay ~= nil then
-                    updatePageFrontmatter(d.page, d.dayKey or "snoozeDate", nextDay)
+                    -- Plain boards dispatch without a day key (empty string,
+                    -- which is truthy in Lua): fall back to the default day field
+                    local rollKey = tostring(d.dayKey or "")
+                    if rollKey == "" then rollKey = "snoozeDate" end
+                    updatePageFrontmatter(d.page, rollKey, nextDay)
                     editor.flashNotification("Recurring task: next on " .. nextDay, "info")
                 end
                 kanbanMarkHighlight(d.page, d.boardKey)
@@ -1250,6 +1290,17 @@ function kanbanHandleMove(d)
     end
 
     updatePageFrontmatter(d.page, d.statusKey, d.newStatus)
+end
+
+-- ------------- Done-button handler -------------
+-- The green per-card checkmark (boards/views configured with Done statuses)
+-- completes a task without a Done column on display: it replays the exact
+-- move a drop into the first Done status would produce. Recurring pages
+-- roll to their next occurrence; regular ones get the Done status written.
+-- Both paths refresh through updatePageFrontmatter, so nothing else is needed.
+function kanbanHandleComplete(d)
+    if d == nil or d.page == nil or d.statusKey == nil then return end
+    kanbanHandleMove(d)
 end
 
 -- ------------- Event Listeners -------------
@@ -1284,6 +1335,10 @@ if not js.window.kanbanListenersAdded then
                 codeWidget.refreshAll()
             end, 200)
         end
+    end)
+
+    js.window.addEventListener("sb-kanban-complete", function(e)
+        kanbanHandleComplete(e.detail)
     end)
 
     js.window.kanbanListenersAdded = true
@@ -1564,6 +1619,35 @@ function kanbanInstallEngine()
             if (!card || !card.dataset.page) return;
             window.dispatchEvent(new CustomEvent("sb-kanban-delete", {
                 detail: { action: "delete", page: card.dataset.page }
+            }));
+        });
+
+        // Per-card done button (boards/views with Done statuses): completes
+        // the task where it stands — no Done column needed on display. It
+        // dispatches the same move a drop into the first Done status would
+        // produce; the Lua side rolls recurring pages forward and writes the
+        // Done status for regular ones.
+        document.addEventListener("click", (e) => {
+            const doneBtn = e.target.closest ? e.target.closest('.kanban-done-btn') : null;
+            if (!doneBtn) return;
+            e.preventDefault();
+            const card = doneBtn.closest('.kanban-card');
+            const root = getRoot(doneBtn);
+            if (!card || !root || !card.dataset.page) return;
+            const doneList = (root.dataset.doneStatuses || "")
+                .split(",").map((s) => s.trim()).filter((s) => s.length > 0);
+            if (doneList.length === 0) return;
+            window.dispatchEvent(new CustomEvent("sb-kanban-complete", {
+                detail: {
+                    action: "complete", page: card.dataset.page,
+                    statusKey: root.dataset.statusKey,
+                    newStatus: doneList[0],
+                    boardKey: bkey(root),
+                    firstStatus: root.dataset.firstStatus || "",
+                    doneStatuses: root.dataset.doneStatuses || "",
+                    dayKey: root.dataset.dayKey || "",
+                    day: ""
+                }
             }));
         });
 
@@ -1981,6 +2065,12 @@ function KanbanBoard(pageQuery, options)
             -- Per-card delete button, next to the snooze button
             html = html .. '<div class="kanban-del-btn" title="Delete this task">🗑</div>'
 
+            -- Per-card done button (boards with a Done configuration only):
+            -- completes the task without the Done column on display
+            if #doneStatuses > 0 then
+                html = html .. '<div class="kanban-done-btn" title="Mark as done (recurring tasks roll forward)">✓</div>'
+            end
+
             -- Custom Fields
             if #fields > 0 then
                 html = html .. '<div class="kanban-card-fields">'
@@ -2112,10 +2202,10 @@ end
 -- horizon ({"Days", N}, default 7). Cards reuse the board's kanban-card look
 -- and the shared drag & drop engine: dragging within a lane rewrites the
 -- card's status, dragging across lanes rewrites its due date (the lane key,
--- typically "due"). Completion via the card checkbox (when Done statuses are
--- configured) rolls recurring pages and moves regular ones to the first
--- Done status; every day lane's first column carries a ghost + card that
--- creates a task due that day.
+-- typically "due"). Completion via the per-card ✓ done button (when Done
+-- statuses are configured) rolls recurring pages and moves regular ones to
+-- the first Done status; every day lane's first column carries a ghost + card
+-- that creates a task due that day.
 
 function KanbanUpcoming(pageQuery, options)
     local statusKey = "status"
@@ -2310,8 +2400,9 @@ function KanbanUpcoming(pageQuery, options)
         return s
     end
 
-    -- A card in the board look: checkbox (optional), title link, due row,
-    -- tag chips, snooze button
+    -- A card in the board look: title link, repeat badge, tag chips, and
+    -- the snooze / delete buttons plus the done button (Done-configured
+    -- views only)
     local function cardHtml(p)
         local pageName = tostring(p.name or "")
         local displayName = pageName:match("([^/]+)$") or pageName
@@ -2366,6 +2457,9 @@ function KanbanUpcoming(pageQuery, options)
         html = html .. '</div>'
         html = html .. '<div class="kanban-snooze-btn" title="Snooze this task until...">💤</div>'
         html = html .. '<div class="kanban-del-btn" title="Delete this task">🗑</div>'
+        if #doneStatuses > 0 then
+            html = html .. '<div class="kanban-done-btn" title="Mark as done (recurring tasks roll forward)">✓</div>'
+        end
         html = html .. '</div>'
         return html
     end
